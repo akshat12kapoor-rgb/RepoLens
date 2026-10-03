@@ -483,6 +483,7 @@ def cmd_ask(args) -> int:
             store, repo_id, str(root), args.question, provider=provider,
             model=model, budget=Budget(total=args.budget) if args.budget else None,
             hits=args.hits, expand_graph=args.expand,
+            plan_mode=args.plan, rerank=args.rerank,
         )
 
     console.print()
@@ -504,6 +505,10 @@ def cmd_ask(args) -> int:
         console.print(f"[yellow]{answer.degraded}[/]")
 
     console.print(f"\n[dim]{answer.evidence_set.report.line()}[/]")
+    if answer.plan:
+        console.print(f"[dim]plan: {answer.plan}[/]")
+    if answer.rerank:
+        console.print(f"[dim]{answer.rerank}[/]")
     console.print(f"[dim]{answer.line()}[/]")
     store.close()
     return 0
@@ -566,6 +571,11 @@ def build_parser() -> argparse.ArgumentParser:
     ak.add_argument("question")
     ak.add_argument("path", nargs="?", default=".")
     ak.add_argument("--model", default="auto", help="auto | anthropic | gemini | echo")
+    ak.add_argument("--plan", default="rules", choices=["off", "rules", "llm"],
+                    help="route by question shape: rules (regex), llm (+ model "
+                         "classifier for unmatched), off")
+    ak.add_argument("--rerank", action="store_true",
+                    help="regrade the top 50 candidates with one model call")
     ak.add_argument("--provider", default="auto")
     ak.add_argument("--budget", type=int, help="context token budget")
     ak.add_argument("--hits", type=int, default=30, help="candidates to pack from")

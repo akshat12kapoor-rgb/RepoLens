@@ -34,6 +34,7 @@ from repolens.core.tokens import estimate_tokens
 BREADTH_FLOOR = 5  # distinct files guaranteed a span before any file gets two
 MAX_SKELETON_FILES = 12
 MAX_MODULES = 6
+MAX_ALL_MODULES = 30
 
 
 @dataclass
@@ -100,6 +101,8 @@ def pack(
     budget: Budget | None = None,
     include_card: bool = True,
     query: str | None = None,
+    extra_items: list[E.EvidenceItem] | None = None,
+    all_modules: bool = False,
 ) -> E.EvidenceSet:
     budget = budget or Budget.for_model()
     report = E.PackReport(budget=budget.total, considered=len(hits))
@@ -129,10 +132,17 @@ def pack(
         used += cost
         report.by_tier["card"] = 1
 
+    # -- structured facts from a planner route (e.g. an exact importer list) ---
+    for item in extra_items or []:
+        items.append(item)
+        used += item.n_tokens
+        report.by_tier[item.kind] = report.by_tier.get(item.kind, 0) + 1
+
     # -- tier 1: module summaries --------------------------------------------
     ceiling = used + budget.ceiling("module")
-    for name, prefix, summary in _modules_for(store, repo_id,
-                                              [s.file_id for s in spans]):
+    modules = (_all_modules(store, repo_id) if all_modules else
+               _modules_for(store, repo_id, [s.file_id for s in spans]))
+    for name, prefix, summary in modules:
         cost = estimate_tokens(summary)
         if used + cost > ceiling:
             break
@@ -286,6 +296,15 @@ def _ranked_files(spans) -> list[tuple[str, int]]:
         (path, fid)
         for path, (_, fid) in sorted(best.items(), key=lambda kv: -kv[1][0])
     ]
+
+
+def _all_modules(store, repo_id: int):
+    rows = store.conn.execute(
+        "SELECT name, path_prefix, summary FROM modules WHERE repo_id = ? "
+        "AND summary != '' ORDER BY fan_in DESC, name LIMIT ?",
+        (repo_id, MAX_ALL_MODULES),
+    ).fetchall()
+    return [(r[0], r[1], r[2]) for r in rows]
 
 
 def _modules_for(store, repo_id: int, file_ids: list[int]):

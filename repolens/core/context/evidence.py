@@ -15,6 +15,7 @@ MODULE = "module"
 SKELETON = "skeleton"
 BODY = "body"
 HEADER = "header"
+GRAPH = "graph"
 
 
 @dataclass
@@ -40,6 +41,8 @@ class EvidenceItem:
             return "### repository card"
         if self.kind == MODULE:
             return f"### module: {self.label}"
+        if self.kind == GRAPH:
+            return f"### dependency graph: {self.label}"
         suffix = {SKELETON: " (declarations only, bodies elided)",
                   HEADER: " (heading only)"}.get(self.kind, "")
         label = f" — {self.label}" if self.label else ""
