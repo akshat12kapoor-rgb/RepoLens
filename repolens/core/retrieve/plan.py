@@ -178,7 +178,10 @@ def resolve(store, repo_id: int, mention: str, *, limit: int = 3) -> list[str]:
 
 def plan(store, repo_id: int, question: str, *, intent: Intent | None = None) -> Plan:
     intent = intent or classify(question)
-    p = Plan(intent=intent, expand_graph=intent == Intent.LOCATE)
+    # `locate` could reasonably expand one hop (DESIGN 6.1), but that measured
+    # as no change on the Flask suite, so it stays off until something shows it
+    # helps -- the same reasoning that keeps `--expand` opt-in.
+    p = Plan(intent=intent)
 
     if intent == Intent.COVERAGE:
         # Coverage is answered from SQL over test edges, which is M5. Until

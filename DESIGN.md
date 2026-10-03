@@ -529,7 +529,7 @@ nothing else.
 | M1 ✅ | Walk, hash, tree-sitter parse, chunk, SQLite schema, FTS5 | **done** — Django (682k LOC) cold in 4.9 s, re-index in 0.17 s |
 | M2 ✅ | Embeddings, hybrid retrieval, RRF, `search` | **done** — Flask suite: hybrid recall@10 1.00, MRR 0.95 |
 | M3 ✅ | Import resolution, graph, module clustering + summaries | **done** — 100% import resolution on Flask/Django, 99% on vite |
-| M4 ◐ | Budgeter, skeletons, synthesis, citation validation, `ask` | **partly** — enforcement built and adversarially tested; a real model has run once (Gemini, smoke test); the ≥0.95 target still needs an answer-quality eval; planner and rerank open |
+| M4 ◐ | Budgeter, skeletons, synthesis, citation validation, `ask` | **partly** — enforcement built and adversarially tested; a real model has run (Gemini, smoke test); planner and rerank built; the ≥0.95 target still needs an answer-quality eval |
 | M5 | Coverage (static + dynamic), risk ranking | "What's untested and central" answered correctly |
 | M6 | Eval harness, 40+ cases, `compare`, CI gate | A model swap produces a signed delta table |
 | M7 | FastAPI + SSE, graph viz endpoint | End-to-end from a cold repo in one command |
@@ -609,11 +609,14 @@ is not about tests moved context precision from 0.19 to 0.21 with citation
 recall unchanged at 1.00, and cut ~4,700 tokens per question. Bodies stay
 eligible, because a test can genuinely demonstrate usage.
 
-**Not built in M4: the intent planner (§6.1) and the LLM rerank (§6.2).** The
-rerank needs a model call, so it cannot be evaluated here. The planner's most
-valuable routes -- `trace_dependency` and `coverage` -- want to answer from the
-graph and from SQL rather than from retrieval, and `coverage` depends on M5.
-Both remain open work, not decisions.
+**Planner and rerank (built late in M4).** The planner is regex-first with an
+opt-in model classifier; `trace_dependency`, `architecture` and `explain_module`
+route away from similarity search, `coverage` is flagged as waiting on M5.
+`locate` does not expand a hop, as §6.1 suggests: on the Flask suite expansion
+changed nothing (the suite is saturated), so it stays opt-in. The rerank is
+model-based, reorder-only and fails open. It was measured on only 3 of 10 cases
+because the free Gemini tier capped requests (20/day); one improved, two were
+already at ceiling. Both are open to a real evaluation, not settled decisions.
 
 **Graph communities are findings, not modules.** This is the largest departure
 from the design above, and it was forced by measurement. §5.2 assumed Leiden

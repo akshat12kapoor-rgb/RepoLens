@@ -20,8 +20,7 @@ The answering pipeline is complete and tested, and **a real language model has
 now run through it** (Gemini, on RepoLens's own source — one question, checked by
 hand against the code; see "Answering"). It has not yet been measured on a
 suite: there are no answer-quality evals, so the numbers below that involve a
-model describe the plumbing, not answer quality. Still open in M4: the intent
-planner and the model rerank. Test coverage (M5), the eval expansion (M6) and
+model describe the plumbing, not answer quality. The M4 planner and rerank are built (see "Planning and rerank"); their answer-quality effect is not yet measured. Test coverage (M5), the eval expansion (M6) and
 the API (M7) are not built.
 
 **Indexing** — clean clone of Django (3,381 files, 682k LOC, 41,762 symbols):
@@ -153,6 +152,39 @@ pip install 'repolens[local]'   # enables the local semantic channel
 repolens embed /path/to/repo
 ```
 
+## Planning and rerank
+
+`ask` classifies the question by shape (`--plan rules`, the default; `llm` adds
+a model classifier for questions the regexes leave as `general`; `off` disables).
+
+| shape | route |
+|---|---|
+| `trace_dependency` ("what imports X?") | answered from the resolved import graph: exact importer / dependency list, with each import statement quoted as a citable span |
+| `architecture` | every module summary plus the most central files |
+| `explain_module` | the module summary plus its most central members |
+| `coverage` | **not built** (M5) — says so and falls back to retrieval |
+| everything else | ordinary hybrid search |
+
+A target that cannot be resolved to exactly one indexed file (an ambiguous
+`utils.py`, an unknown name) is never guessed: the question falls back to
+retrieval and says why. `What imports flask.sessions?` returned the same six
+importers as grep on Flask 3.0.3.
+
+`--rerank` makes one model call that regrades the top 50 candidates, then
+packs from the new order. It only reorders (never adds candidates) and fails
+open to the original order on any error.
+
+**What is and is not measured.** The rerank ran on the Flask suite with
+`gemini-3.8-flash`, but the free tier's 20-requests/day cap cut it short: **3 of
+10 cases were graded**, the other 7 fell back. Of those 3, one improved (MRR
+0.5 → 1.0) and two were already at 1.0 — an apparent suite MRR of 0.95 → 1.00
+is that single case. Treat it as "works and did not hurt", not as a measured
+gain. Graph expansion for `locate` showed no change on the suite and stays
+off. Regex classification agrees with the suite's hand labels on 4 of 10
+cases; the others are labelled `locate` for questions that do not start with
+"where", which the planner leaves as `general` — the safe default, but a
+reminder the labels are loose. No answer-quality eval exists for the routes.
+
 ## Models
 
 `ask --model auto` uses the first provider with a key set: Anthropic
@@ -195,7 +227,7 @@ Adding a language is one file in `repolens/langs/` plus a line in
 .venv/bin/python -m pytest
 ```
 
-134 tests. The ones that matter most are the invariants that fail silently:
+180 tests. The ones that matter most are the invariants that fail silently:
 
 - `test_chunk_text_is_the_exact_source_span` — the citation guarantee.
 - `test_index.py` — incrementality, and that deletes and edits fully purge the
