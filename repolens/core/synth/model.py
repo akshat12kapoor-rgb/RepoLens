@@ -32,7 +32,7 @@ class AnthropicModel:
     actually answered a question.
     """
 
-    def __init__(self, model: str = "claude-sonnet-5", api_key: str | None = None,
+    def __init__(self, model: str = "claude-sonnet-5-5", api_key: str | None = None,
                  context_window: int = 200_000):
         self.api_key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
         if not self.api_key:
