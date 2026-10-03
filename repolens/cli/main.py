@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -564,7 +565,7 @@ def build_parser() -> argparse.ArgumentParser:
     ak = sub.add_parser("ask", help="answer a question with cited evidence")
     ak.add_argument("question")
     ak.add_argument("path", nargs="?", default=".")
-    ak.add_argument("--model", default="auto", help="auto | anthropic | echo")
+    ak.add_argument("--model", default="auto", help="auto | anthropic | gemini | echo")
     ak.add_argument("--provider", default="auto")
     ak.add_argument("--budget", type=int, help="context token budget")
     ak.add_argument("--hits", type=int, default=30, help="candidates to pack from")
@@ -618,7 +619,22 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def load_dotenv(path: Path = Path(".env")) -> None:
+    """Load KEY=VALUE lines into the environment; real env vars and blanks win."""
+    if not path.is_file():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        value = value.strip().strip("\"'")
+        if value:
+            os.environ.setdefault(key.strip(), value)
+
+
 def main(argv: list[str] | None = None) -> int:
+    load_dotenv()
     args = build_parser().parse_args(argv)
     return args.func(args)
 

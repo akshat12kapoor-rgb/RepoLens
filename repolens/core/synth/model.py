@@ -5,10 +5,20 @@ from __future__ import annotations
 import json
 import os
 import re
+import ssl
 import time
 import urllib.error
 import urllib.request
 from typing import Protocol, runtime_checkable
+
+
+def _ssl_context() -> ssl.SSLContext:
+    """Prefer certifi's CA bundle: python.org builds on macOS ship without one."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
 
 
 @runtime_checkable
@@ -56,13 +66,56 @@ class AnthropicModel:
         )
         for attempt in range(MAX_RETRIES):
             try:
-                with urllib.request.urlopen(req, timeout=120) as resp:
+                with urllib.request.urlopen(req, timeout=120, context=_ssl_context()) as resp:
                     body = json.loads(resp.read())
                 return "".join(b.get("text", "") for b in body.get("content", []))
             except urllib.error.HTTPError as exc:
                 if exc.code not in (429, 500, 502, 503, 504) or attempt == MAX_RETRIES - 1:
                     raise
                 time.sleep(2**attempt)
+            except urllib.error.URLError:
+                if attempt == MAX_RETRIES - 1:
+                    raise
+                time.sleep(2**attempt)
+        return ""
+
+
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+
+
+class GeminiModel:
+    """Gemini via the generateContent REST API (free tier available)."""
+
+    def __init__(self, model: str = "gemini-3.8-flash", api_key: str | None = None,
+                 context_window: int = 1_000_000):
+        self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
+        if not self.api_key:
+            raise RuntimeError("GEMINI_API_KEY is not set")
+        self.model_id = f"gemini/{model}"
+        self._model = model
+        self.context_window = context_window
+
+    def complete(self, system: str, user: str, max_tokens: int = 4096) -> str:
+        payload = json.dumps({
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": user}]}],
+            "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.2},
+        }).encode()
+        req = urllib.request.Request(
+            GEMINI_URL.format(model=self._model), data=payload,
+            headers={"x-goog-api-key": self.api_key,
+                     "content-type": "application/json"},
+        )
+        for attempt in range(MAX_RETRIES):
+            try:
+                with urllib.request.urlopen(req, timeout=120, context=_ssl_context()) as resp:
+                    body = json.loads(resp.read())
+                parts = (body.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+                return "".join(p.get("text", "") for p in parts)
+            except urllib.error.HTTPError as exc:
+                if exc.code not in (429, 500, 502, 503, 504) or attempt == MAX_RETRIES - 1:
+                    raise
+                time.sleep(2**attempt * 2)
             except urllib.error.URLError:
                 if attempt == MAX_RETRIES - 1:
                     raise
@@ -101,10 +154,13 @@ class EchoModel:
 
 
 def get_model(name: str = "auto") -> LanguageModel:
-    if name in ("auto", "anthropic"):
-        try:
-            return AnthropicModel()
-        except Exception:
-            if name == "anthropic":
-                raise
+    providers = {"anthropic": AnthropicModel, "gemini": GeminiModel}
+    if name in providers:
+        return providers[name]()
+    if name == "auto":
+        for cls in providers.values():
+            try:
+                return cls()
+            except RuntimeError:
+                continue
     return EchoModel()
