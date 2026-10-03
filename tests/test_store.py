@@ -80,3 +80,60 @@ def test_fts_integrity_survives_the_full_edit_cycle(store, repo, index, integrit
     store.conn.execute(
         f"INSERT INTO {integrity}({integrity}, rank) VALUES('integrity-check', 1)"
     )
+
+
+def test_a_stale_schema_rebuilds_the_index_instead_of_crashing(tmp_path, capsys):
+    """An index from an older schema is discarded, not half-used.
+
+    `CREATE TABLE IF NOT EXISTS` keeps an outdated table as it is, so the first
+    symptom used to be "no column named level" in an unrelated command.
+    """
+    import sqlite3
+
+    from repolens.core.store.db import Store
+
+    store = Store.open(tmp_path)
+    store.upsert_repo(str(tmp_path))
+    store.close()
+
+    db = tmp_path / ".repolens" / "index.db"
+    conn = sqlite3.connect(db)
+    conn.execute("UPDATE meta SET value = 'stale' WHERE key = 'schema_fingerprint'")
+    conn.commit()
+    conn.close()
+
+    store = Store.open(tmp_path)
+    assert store.conn.execute("SELECT COUNT(*) FROM repos").fetchone()[0] == 0
+    assert "schema changed" in capsys.readouterr().err
+    store.close()
+
+
+def test_an_index_with_the_current_schema_is_kept(tmp_path):
+    from repolens.core.store.db import Store
+
+    store = Store.open(tmp_path)
+    store.upsert_repo(str(tmp_path))
+    store.close()
+
+    store = Store.open(tmp_path)
+    assert store.conn.execute("SELECT COUNT(*) FROM repos").fetchone()[0] == 1
+    store.close()
+
+
+def test_a_pre_fingerprint_index_is_rebuilt(tmp_path):
+    """Indexes written before fingerprints existed carry no fingerprint."""
+    import sqlite3
+
+    from repolens.core.store.db import Store
+
+    store = Store.open(tmp_path)
+    store.upsert_repo(str(tmp_path))
+    store.close()
+    conn = sqlite3.connect(tmp_path / ".repolens" / "index.db")
+    conn.execute("DELETE FROM meta WHERE key = 'schema_fingerprint'")
+    conn.commit()
+    conn.close()
+
+    store = Store.open(tmp_path)
+    assert store.conn.execute("SELECT COUNT(*) FROM repos").fetchone()[0] == 0
+    store.close()

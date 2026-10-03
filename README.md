@@ -16,11 +16,13 @@ centrality, cycles, module inference and summaries), and the answering pipeline
 (tiered context budgeting, declaration skeletons, synthesis and citation
 validation).
 
-The answering pipeline is complete and tested **except that no language model
-has ever run through it** — there is no API key in this environment. Retrieval,
-packing and citation checking are real and exercised; the prose is produced by a
-deterministic stand-in. Test coverage (M5), the eval expansion (M6) and the API
-(M7) are not built.
+The answering pipeline is complete and tested, and **a real language model has
+now run through it** (Gemini, on RepoLens's own source — one question, checked by
+hand against the code; see "Answering"). It has not yet been measured on a
+suite: there are no answer-quality evals, so the numbers below that involve a
+model describe the plumbing, not answer quality. Still open in M4: the intent
+planner and the model rerank. Test coverage (M5), the eval expansion (M6) and
+the API (M7) are not built.
 
 **Indexing** — clean clone of Django (3,381 files, 682k LOC, 41,762 symbols):
 
@@ -51,10 +53,19 @@ Analysing Django takes 0.47 s on top of the index.
 | context precision (on-target file tokens) | 0.21 |
 | unsupported citations | 0 |
 
-Citation precision reads 1.00, but the stand-in model can only cite headings it
-was handed — that number measures the plumbing, not a model. What is genuinely
-verified is the enforcement, via adversarial stubs that emit hallucinated files
-and drifted ranges.
+The figures above were taken with the stand-in model, which can only cite
+headings it was handed — so they measure the plumbing, not a model. What is
+genuinely verified is the enforcement, via adversarial stubs that emit
+hallucinated files and drifted ranges.
+
+**Answering with a real model** — one question, `gemini-3.8-flash`, against this
+repo's own index: *"How does RepoLens validate citations in an answer?"* The
+answer described the validator's three outcomes and the re-ask rule; I checked
+its stated constants and branches against the source and they matched. 5
+citations, all exact, 0 unsupported; ~13k tokens in, 13 s. That is a smoke test,
+not a benchmark. Note that precision here only says a citation points at real
+code that was shown — a wrong answer can still cite correctly (an earlier run
+against a stale index did exactly that).
 
 **Retrieval** — 10 hand-written cases against Flask 3.0.3, scored on the ranked
 list of distinct files:
@@ -121,7 +132,9 @@ touched-but-identical files stop at the hash, and only genuinely changed files
 are re-parsed. `--force` re-parses everything; `--rehash` disables the stat
 fast-path.
 
-The index lives at `<repo>/.repolens/index.db` and never leaves the machine.
+The index lives at `<repo>/.repolens/index.db` and never leaves the machine. It is
+derived data: if its schema no longer matches the code (checked by hash), it is
+discarded with a notice and rebuilt on the next `index`.
 
 ## Embeddings
 
@@ -139,6 +152,18 @@ same vote.
 pip install 'repolens[local]'   # enables the local semantic channel
 repolens embed /path/to/repo
 ```
+
+## Models
+
+`ask --model auto` uses the first provider with a key set: Anthropic
+(`ANTHROPIC_API_KEY`), then Gemini (`GEMINI_API_KEY`, has a free tier), then the
+deterministic stand-in. Pick one explicitly with `--model anthropic|gemini|echo`.
+Keys are read from the environment or from a `.env` file in the working
+directory (gitignored; real environment variables win). Packed context —
+real source — is sent to whichever hosted provider you choose; the index itself
+never leaves the machine.
+
+The Anthropic client has still never run against the live API.
 
 ## Evaluation
 
@@ -170,11 +195,13 @@ Adding a language is one file in `repolens/langs/` plus a line in
 .venv/bin/python -m pytest
 ```
 
-131 tests. The ones that matter most are the invariants that fail silently:
+134 tests. The ones that matter most are the invariants that fail silently:
 
 - `test_chunk_text_is_the_exact_source_span` — the citation guarantee.
 - `test_index.py` — incrementality, and that deletes and edits fully purge the
   full-text indexes rather than leaving stale rows that still answer queries.
+- `test_a_stale_schema_rebuilds_the_index_instead_of_crashing` — an old index
+  must never be half-used; it caused a "no column" crash deep in `analyze`.
 - `test_every_foreign_key_column_is_indexed` — a structural check for a failure
   that only shows up at scale (see DESIGN.md §13).
 - `test_embed_input_matches_the_cache_key_inputs` — if the embedding input and

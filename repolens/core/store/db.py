@@ -7,8 +7,10 @@ partial) database rather than half a file's chunks.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
+import sys
 import time
 from pathlib import Path
 
@@ -16,11 +18,44 @@ from repolens.core.identifiers import search_tokens
 from repolens.core.types import Chunk, ParsedFile
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
-SCHEMA_VERSION = "1"
+
+def schema_fingerprint() -> str:
+    """Hash of schema.sql, so editing the schema can never go unnoticed.
+
+    A hand-bumped version number is exactly what gets forgotten: `CREATE TABLE
+    IF NOT EXISTS` leaves an old table in place, and the first symptom is an
+    "no column named ..." error deep inside an unrelated command.
+    """
+    return hashlib.sha256(SCHEMA_PATH.read_bytes()).hexdigest()[:16]
+
+
+def _stored_fingerprint(db_path: Path) -> str | None:
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        try:
+            row = conn.execute(
+                "SELECT value FROM meta WHERE key = 'schema_fingerprint'").fetchone()
+        finally:
+            conn.close()
+    except sqlite3.DatabaseError:
+        return None
+    return row[0] if row else None
+
+
+def _discard_stale_index(db_path: Path) -> bool:
+    """The index is derived data: if its schema is out of date, rebuild it."""
+    if not db_path.exists() or _stored_fingerprint(db_path) == schema_fingerprint():
+        return False
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"{db_path}{suffix}").unlink(missing_ok=True)
+    print(f"repolens: index schema changed; discarded {db_path} (re-run `index`)",
+          file=sys.stderr)
+    return True
 
 
 def connect(db_path: Path) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    _discard_stale_index(db_path)
     conn = sqlite3.connect(db_path, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.executescript(
@@ -38,9 +73,9 @@ def connect(db_path: Path) -> sqlite3.Connection:
     )
     conn.executescript(SCHEMA_PATH.read_text())
     conn.execute(
-        "INSERT INTO meta(key, value) VALUES('schema_version', ?) "
+        "INSERT INTO meta(key, value) VALUES('schema_fingerprint', ?) "
         "ON CONFLICT(key) DO NOTHING",
-        (SCHEMA_VERSION,),
+        (schema_fingerprint(),),
     )
     return conn
 

@@ -529,7 +529,7 @@ nothing else.
 | M1 ✅ | Walk, hash, tree-sitter parse, chunk, SQLite schema, FTS5 | **done** — Django (682k LOC) cold in 4.9 s, re-index in 0.17 s |
 | M2 ✅ | Embeddings, hybrid retrieval, RRF, `search` | **done** — Flask suite: hybrid recall@10 1.00, MRR 0.95 |
 | M3 ✅ | Import resolution, graph, module clustering + summaries | **done** — 100% import resolution on Flask/Django, 99% on vite |
-| M4 ◐ | Budgeter, skeletons, synthesis, citation validation, `ask` | **partly** — enforcement built and adversarially tested; the ≥0.95 target needs a real model to mean anything |
+| M4 ◐ | Budgeter, skeletons, synthesis, citation validation, `ask` | **partly** — enforcement built and adversarially tested; a real model has run once (Gemini, smoke test); the ≥0.95 target still needs an answer-quality eval; planner and rerank open |
 | M5 | Coverage (static + dynamic), risk ranking | "What's untested and central" answered correctly |
 | M6 | Eval harness, 40+ cases, `compare`, CI gate | A model swap produces a signed delta table |
 | M7 | FastAPI + SSE, graph viz endpoint | End-to-end from a cold repo in one command |
