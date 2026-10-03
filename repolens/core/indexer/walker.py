@@ -1,0 +1,158 @@
+"""Repo walk.
+
+Respects .gitignore (and .repolensignore) the way git does: nested ignore
+files apply to their own subtree, and negations work within a file. Anything
+the repo already considers noise is noise here too.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Iterator
+
+import pathspec
+
+from repolens.core.types import WalkedFile
+from repolens.langs.registry import is_indexable
+
+MAX_FILE_BYTES = 1_000_000
+
+# Never descend: VCS internals and caches. Deliberately conservative -- dirs
+# like build/ and dist/ are left to .gitignore and the generated-file heuristic,
+# because in some repos they hold real source.
+HARD_SKIP_DIRS = frozenset({
+    ".git", ".hg", ".svn", ".repolens", "__pycache__", ".mypy_cache",
+    ".pytest_cache", ".ruff_cache", ".tox", ".nox", ".gradle", ".terraform",
+    "node_modules", ".venv", "venv", ".env", ".idea", ".vscode", ".DS_Store",
+    ".cache", ".parcel-cache", ".turbo", ".pnpm-store", "site-packages",
+})
+
+GENERATED_DIR_HINTS = frozenset({
+    "vendor", "third_party", "thirdparty", "generated", "gen", "_generated",
+    "dist", "build", "out", "target", "coverage", "htmlcov", ".next",
+    "migrations",
+})
+
+IGNORE_FILES = (".gitignore", ".repolensignore")
+
+
+def walk(
+    root: Path,
+    *,
+    include_generated: bool = False,
+    max_bytes: int = MAX_FILE_BYTES,
+) -> Iterator[WalkedFile]:
+    root = Path(root).resolve()
+    specs: list[tuple[str, object]] = []
+    spec = _load_ignore(root, "")
+    if spec:
+        specs.append(spec)
+
+    stack: list[tuple[Path, str, list]] = [(root, "", specs)]
+    while stack:
+        dirpath, relprefix, inherited = stack.pop()
+        try:
+            entries = sorted(os.scandir(dirpath), key=lambda e: e.name)
+        except (PermissionError, OSError):
+            continue
+
+        local = inherited
+        if relprefix:  # root's ignore file was loaded before the loop
+            spec = _load_ignore(dirpath, relprefix)
+            if spec:
+                local = inherited + [spec]
+
+        for entry in entries:
+            rel = f"{relprefix}/{entry.name}" if relprefix else entry.name
+            try:
+                is_dir = entry.is_dir(follow_symlinks=False)
+            except OSError:
+                continue
+
+            if is_dir:
+                if entry.name in HARD_SKIP_DIRS:
+                    continue
+                if not include_generated and entry.name.lower() in GENERATED_DIR_HINTS:
+                    continue
+                if _ignored(local, rel, True):
+                    continue
+                stack.append((Path(entry.path), rel, local))
+                continue
+
+            if not entry.is_file(follow_symlinks=False):
+                continue
+            if not is_indexable(rel) or _ignored(local, rel, False):
+                continue
+            try:
+                st = entry.stat()
+            except OSError:
+                continue
+            if st.st_size > max_bytes:
+                continue
+            # Zero-byte files are kept on purpose: an empty __init__.py carries
+            # no content but declares a package, and dropping it breaks import
+            # resolution for everything underneath.
+            yield WalkedFile(
+                path=rel, abspath=entry.path, size=st.st_size, mtime=int(st.st_mtime)
+            )
+
+
+def _load_ignore(dirpath: Path, relprefix: str):
+    lines: list[str] = []
+    for name in IGNORE_FILES:
+        f = dirpath / name
+        if f.is_file():
+            try:
+                lines.extend(f.read_text(errors="replace").splitlines())
+            except OSError:
+                pass
+    if not lines:
+        return None
+    return (relprefix, _spec_from(lines))
+
+
+def _spec_from(lines: list[str]):
+    factory = getattr(pathspec, "GitIgnoreSpec", None)
+    if factory is not None:
+        return factory.from_lines(lines)
+    return pathspec.PathSpec.from_lines("gitwildmatch", lines)
+
+
+def _ignored(specs: list[tuple[str, object]], rel: str, is_dir: bool) -> bool:
+    for prefix, spec in specs:
+        sub = rel[len(prefix) :].lstrip("/") if prefix else rel
+        if not sub:
+            continue
+        if spec.match_file(sub + "/" if is_dir else sub):
+            return True
+    return False
+
+
+def looks_generated(path: str, text: str) -> bool:
+    """Machine-written files are noise in an archaeology tool: they answer
+    'what does this do' with 'whatever the generator said'."""
+    low = path.lower()
+    if any(part in GENERATED_DIR_HINTS for part in low.split("/")[:-1]):
+        return True
+    if any(
+        m in low
+        for m in (".min.js", ".min.css", ".pb.go", "_pb2.py", "_pb2_grpc.py",
+                  ".generated.", ".g.dart", "-lock.json", ".lock", ".snap")
+    ):
+        return True
+    head = text[:2000].lower()
+    if any(
+        m in head
+        for m in ("@generated", "code generated by", "do not edit",
+                  "auto-generated", "autogenerated", "generated by the protocol")
+    ):
+        return True
+    head = text.split("\n", 40)[:40]
+    if head:
+        chars = sum(len(l) for l in head)
+        # Minified: a few enormous lines. Requires real bulk so that a single
+        # long literal in an otherwise normal file is not misread.
+        if chars > 2000 and chars / len(head) > 400:
+            return True
+    return False

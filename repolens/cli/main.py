@@ -1,0 +1,627 @@
+"""RepoLens CLI (M1: index, inspect, lexical search)."""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+from rich.console import Console
+from rich.progress import BarColumn, Progress, TextColumn, TimeElapsedColumn
+from rich.table import Table
+
+from repolens.core.analyze.naming import get_summarizer
+from repolens.core.analyze.pipeline import analyze_repo
+from repolens.core.embed.pipeline import embed_repo
+from repolens.core.embed.registry import get_provider
+from repolens.core.indexer.pipeline import Indexer, IndexOptions
+from repolens.core.context.budget import Budget
+from repolens.core.retrieve.search import MODES, search
+from repolens.core.synth.answer import ask
+from repolens.core.synth.model import get_model
+from repolens.core.store.db import Store
+
+console = Console()
+
+
+def _open(path: str) -> tuple[Store, int, Path]:
+    root = Path(path).resolve()
+    if not root.is_dir():
+        console.print(f"[red]not a directory:[/] {root}")
+        raise SystemExit(2)
+    store = Store.open(root)
+    return store, store.upsert_repo(str(root)), root
+
+
+# -- commands -----------------------------------------------------------------
+
+
+def cmd_index(args) -> int:
+    store, _, root = _open(args.path)
+    indexer = Indexer(
+        root,
+        store,
+        IndexOptions(
+            force=args.force,
+            rehash=args.rehash,
+            include_generated=args.include_generated,
+            workers=args.workers,
+        ),
+    )
+    with Progress(
+        TextColumn("[bold blue]indexing"),
+        BarColumn(),
+        TextColumn("{task.completed}/{task.total}"),
+        TimeElapsedColumn(),
+        TextColumn("[dim]{task.fields[file]}"),
+        console=console,
+        transient=True,
+    ) as bar:
+        task = bar.add_task("index", total=1, file="")
+
+        def on_progress(done: int, total: int, path: str) -> None:
+            bar.update(task, completed=done, total=max(total, 1), file=path[-48:])
+
+        stats = indexer.run(on_progress)
+
+    console.print(f"[green]indexed[/] {root}")
+    console.print(f"  {stats.line()}")
+    if stats.skipped:
+        console.print(f"  [dim]{stats.skipped} skipped (binary or generated)[/]")
+    if args.analyze:
+        _run_analyze(store, store.upsert_repo(str(root)), root, args.summarizer)
+    if args.embed:
+        _run_embed(store, store.upsert_repo(str(root)), args.provider)
+    store.close()
+    return 0
+
+
+def _run_analyze(store, repo_id, root, summarizer_name):
+    with console.status("[bold blue]analysing") as status:
+        result = analyze_repo(
+            store, repo_id, root,
+            summarizer=get_summarizer(summarizer_name),
+            progress=lambda label: status.update(f"[bold blue]{label}"),
+        )
+    console.print(f"[green]analysed[/] [dim]{result.resolution.line()}[/]")
+    console.print(f"  {result.line()}")
+    return result
+
+
+def _run_embed(store: Store, repo_id: int, provider_name: str) -> None:
+    provider = get_provider(provider_name)
+    with Progress(
+        TextColumn("[bold blue]embedding"),
+        BarColumn(),
+        TextColumn("{task.completed}/{task.total}"),
+        TimeElapsedColumn(),
+        console=console,
+        transient=True,
+    ) as bar:
+        task = bar.add_task("embed", total=1)
+        stats = embed_repo(
+            store, repo_id, provider,
+            lambda done, total: bar.update(task, completed=done, total=max(total, 1)),
+        )
+    console.print(f"[green]embedded[/] [dim]{provider.model_id} ({provider.dim}d)[/]")
+    console.print(f"  {stats.line()}")
+
+
+def cmd_embed(args) -> int:
+    store, repo_id, _ = _open(args.path)
+    if not store.counts(repo_id)["chunks"]:
+        console.print("[yellow]nothing indexed yet — run `repolens index` first[/]")
+        return 1
+    _run_embed(store, repo_id, args.provider)
+    store.close()
+    return 0
+
+
+def cmd_search(args) -> int:
+    store, repo_id, _ = _open(args.path)
+    provider = None
+    if args.mode in ("hybrid", "semantic"):
+        try:
+            provider = get_provider(args.provider)
+        except Exception as exc:
+            console.print(f"[yellow]semantic channel unavailable:[/] {exc}")
+
+    result = search(
+        store, repo_id, args.query, mode=args.mode, limit=args.limit,
+        provider=provider, with_text=args.show,
+    )
+    if result.degraded:
+        console.print(f"[yellow]{result.degraded}[/]")
+    if not result.hits:
+        console.print("[yellow]no results[/]")
+        return 1
+
+    console.print(
+        "[dim]" + " · ".join(f"{k}:{v}" for k, v in result.channels.items()) + "[/]"
+    )
+    for i, hit in enumerate(result.hits, 1):
+        channels = ",".join(f"{k.split('_')[0]}#{v}" for k, v in sorted(hit.ranks.items()))
+        console.print(
+            f"[bold]{i:2}.[/] {hit.citation}  [cyan]{hit.label[:40]}[/] "
+            f"[dim]{hit.score:.4f} ({channels})[/]"
+        )
+        if args.show and hit.text:
+            snippet = "\n".join(hit.text.split("\n")[: args.show])
+            console.print(f"[dim]{snippet}[/]")
+    store.close()
+    return 0
+
+
+def cmd_stats(args) -> int:
+    store, repo_id, root = _open(args.path)
+    counts = store.counts(repo_id)
+    if not counts["files"]:
+        console.print("[yellow]nothing indexed yet — run `repolens index`[/]")
+        return 1
+    console.print(f"[bold]{root}[/]")
+    console.print(
+        f"  {counts['files']} files · {counts['symbols']} symbols · "
+        f"{counts['chunks']} chunks · {counts['edges']} import edges"
+    )
+    table = Table(box=None, pad_edge=False)
+    table.add_column("language")
+    table.add_column("files", justify="right")
+    table.add_column("LOC", justify="right")
+    for lang, n, loc in store.language_breakdown(repo_id)[:15]:
+        table.add_row(lang, str(n), f"{loc:,}")
+    console.print(table)
+    store.close()
+    return 0
+
+
+def cmd_show(args) -> int:
+    store, repo_id, _ = _open(args.path)
+    row = store.conn.execute(
+        "SELECT id, lang, loc, parse_ok, is_test FROM files WHERE repo_id=? AND path=?",
+        (repo_id, args.file),
+    ).fetchone()
+    if row is None:
+        console.print(f"[red]not indexed:[/] {args.file}")
+        return 1
+    console.print(
+        f"[bold]{args.file}[/] [dim]{row['lang']} · {row['loc']} LOC · "
+        f"parse_ok={bool(row['parse_ok'])} · test={bool(row['is_test'])}[/]"
+    )
+
+    table = Table("kind", "symbol", "lines", "signature", box=None, pad_edge=False)
+    for s in store.conn.execute(
+        "SELECT kind, qualname, start_line, end_line, signature FROM symbols "
+        "WHERE file_id=? ORDER BY ord",
+        (row["id"],),
+    ):
+        table.add_row(
+            s["kind"], s["qualname"], f"{s['start_line']}-{s['end_line']}",
+            (s["signature"] or "")[:70],
+        )
+    console.print(table)
+
+    table = Table("chunk", "lines", "tokens", box=None, pad_edge=False)
+    for c in store.conn.execute(
+        "SELECT label, start_line, end_line, n_tokens FROM chunks "
+        "WHERE file_id=? ORDER BY ord",
+        (row["id"],),
+    ):
+        table.add_row(
+            c["label"], f"{c['start_line']}-{c['end_line']}", str(c["n_tokens"])
+        )
+    console.print(table)
+    store.close()
+    return 0
+
+
+def cmd_grep(args) -> int:
+    """Lexical search only. Hybrid retrieval arrives in M2; this exists to
+    prove the two FTS indexes are being maintained correctly."""
+    store, repo_id, _ = _open(args.path)
+    q = _fts_query(args.query)
+    if not q:
+        console.print("[yellow]empty query[/]")
+        return 1
+
+    console.print("[bold]symbols[/]")
+    for r in store.conn.execute(
+        "SELECT f.path, s.qualname, s.kind, s.start_line, bm25(fts_symbols) rank "
+        "FROM fts_symbols JOIN symbols s ON s.id = fts_symbols.rowid "
+        "JOIN files f ON f.id = s.file_id "
+        "WHERE fts_symbols MATCH ? AND f.repo_id = ? ORDER BY rank LIMIT ?",
+        (q, repo_id, args.limit),
+    ):
+        console.print(f"  {r['path']}:{r['start_line']}  [cyan]{r['qualname']}[/] "
+                      f"[dim]{r['kind']}[/]")
+
+    console.print("[bold]chunks[/]")
+    for r in store.conn.execute(
+        "SELECT f.path, c.label, c.start_line, c.end_line, bm25(fts_chunks) rank "
+        "FROM fts_chunks JOIN chunks c ON c.id = fts_chunks.rowid "
+        "JOIN files f ON f.id = c.file_id "
+        "WHERE fts_chunks MATCH ? AND f.repo_id = ? ORDER BY rank LIMIT ?",
+        (q, repo_id, args.limit),
+    ):
+        console.print(f"  {r['path']}:{r['start_line']}-{r['end_line']}  "
+                      f"[dim]{r['label']}[/]")
+    store.close()
+    return 0
+
+
+def _fts_query(raw: str) -> str:
+    """Quote every term so user input can never be read as FTS5 syntax."""
+    terms = re.findall(r"[A-Za-z0-9_$]+", raw)
+    return " ".join(f'"{t}"' for t in terms)
+
+
+def cmd_eval_run(args) -> int:
+    from repolens.evals import runner
+
+    provider = None
+    if set(args.modes) & {"semantic", "hybrid"}:
+        try:
+            provider = get_provider(args.provider)
+        except Exception as exc:
+            console.print(f"[yellow]semantic modes skipped:[/] {exc}")
+
+    result = runner.run(
+        Path(args.cases), Path(args.repo), tag=args.tag,
+        modes=tuple(args.modes), provider=provider, limit=args.limit,
+    )
+    if result.meta["warning"]:
+        console.print(f"[yellow]warning:[/] {result.meta['warning']}")
+
+    table = Table("mode", "recall@5", "recall@10", "MRR", "prec@10", "found@10",
+                  "ms", box=None, pad_edge=False)
+    for mode in ("lexical", "semantic", "hybrid"):
+        agg = result.by_mode.get(mode)
+        if not agg:
+            continue
+        table.add_row(
+            mode, f"{agg['recall_at_5']:.3f}", f"{agg['recall_at_10']:.3f}",
+            f"{agg['mrr']:.3f}", f"{agg['precision_at_10']:.3f}",
+            f"{agg['found_at_10']:.0%}", f"{agg['latency_ms']:.1f}",
+        )
+    console.print(table)
+
+    if args.per_case:
+        detail = Table("case", "mode", "MRR", "rank", "top file", box=None, pad_edge=False)
+        for c in result.cases:
+            if c.mode != args.per_case:
+                continue
+            detail.add_row(
+                c.case_id, c.mode, f"{c.mrr:.3f}",
+                str(c.first_hit_rank or "—"),
+                c.top_files[0] if c.top_files else "—",
+            )
+        console.print(detail)
+
+    path = runner.save(result)
+    console.print(f"[green]wrote[/] {path}")
+    return 0
+
+
+def cmd_eval_answers(args) -> int:
+    from repolens.evals import runner
+
+    provider = None
+    try:
+        provider = get_provider(args.provider)
+    except Exception:
+        pass
+    model = get_model(args.model)
+    scores, agg, meta = runner.run_ask(
+        Path(args.cases), Path(args.repo), tag=args.tag,
+        provider=provider, model=model,
+    )
+    if meta["warning"]:
+        console.print(f"[yellow]warning:[/] {meta['warning']}")
+    if model.model_id.startswith("echo"):
+        console.print(
+            "[yellow]deterministic stand-in model[/] — citation precision here "
+            "measures the validation plumbing, not model behaviour."
+        )
+
+    table = Table("case", "cite prec", "cite recall", "ctx prec", "unsupported",
+                  "tokens in", box=None, pad_edge=False)
+    for sc in scores:
+        table.add_row(sc.case_id, f"{sc.citation_precision:.2f}",
+                      f"{sc.citation_recall:.2f}", f"{sc.context_precision:.2f}",
+                      str(sc.unsupported), f"{sc.tokens_in:,}")
+    console.print(table)
+    console.print(
+        f"\n[bold]mean[/] citation precision {agg['citation_precision']:.3f} · "
+        f"citation recall {agg['citation_recall']:.3f} · "
+        f"context precision {agg['context_precision']:.3f} · "
+        f"{agg['unsupported_total']:.0f} unsupported across {len(scores)} cases"
+    )
+    return 0
+
+
+def cmd_eval_compare(args) -> int:
+    from repolens.evals import runner
+
+    before, after = runner.load_run(args.before), runner.load_run(args.after)
+    d = runner.diff(before, after, args.mode)
+    console.print(f"[bold]{args.before} -> {args.after}[/] [dim]({args.mode})[/]")
+    table = Table("metric", "before", "after", "delta", box=None, pad_edge=False)
+    for name, v in d["metrics"].items():
+        arrow = "[green]+[/]" if v["delta"] > 1e-9 else ("[red]-[/]" if v["delta"] < -1e-9 else " ")
+        table.add_row(name, f"{v['before']:.3f}", f"{v['after']:.3f}",
+                      f"{arrow}{abs(v['delta']):.3f}")
+    console.print(table)
+
+    if d["moved"]:
+        console.print("[bold]cases that moved[/] [dim](by MRR)[/]")
+        for m in d["moved"]:
+            colour = "red" if m["delta"] < 0 else "green"
+            console.print(
+                f"  [{colour}]{m['delta']:+.3f}[/] {m['case_id']} "
+                f"[dim]{m['before']:.3f} -> {m['after']:.3f}[/]"
+            )
+    else:
+        console.print("[dim]no case changed[/]")
+    return 0
+
+
+def cmd_map(args) -> int:
+    store, repo_id, root = _open(args.path)
+    if not store.counts(repo_id)["files"]:
+        console.print("[yellow]nothing indexed yet — run `repolens index`[/]")
+        return 1
+    result = _run_analyze(store, repo_id, root, args.summarizer)
+    paths = result.paths
+
+    console.print()
+    table = Table("module", "role", "files", "I", "in", "out", box=None, pad_edge=False)
+    for mod in result.inference.modules[: args.limit]:
+        table.add_row(
+            mod.name, mod.role, str(len(mod.members)),
+            f"{mod.instability:.2f}", str(mod.fan_in), str(mod.fan_out),
+        )
+    console.print(table)
+
+    if args.verbose:
+        for mod in result.inference.modules[: args.limit]:
+            console.print(f"\n[bold cyan]{mod.name}[/] [dim]{mod.path_prefix}[/]")
+            console.print(f"  {mod.summary}")
+
+    console.print("\n[bold]most depended upon[/]")
+    ranked = sorted(result.metrics.pagerank.items(), key=lambda kv: -kv[1])[:8]
+    for fid, rank in ranked:
+        console.print(
+            f"  {paths.get(fid, '?'):55} [dim]rank {rank:.4f} · "
+            f"{result.metrics.fan_in.get(fid, 0)} importers[/]"
+        )
+
+    if result.inference.cross_cutting:
+        console.print("\n[bold]dependency clusters that span modules[/] "
+                      "[dim](invisible in the directory tree)[/]")
+        for cc in result.inference.cross_cutting[:5]:
+            console.print(f"  {cc.size} files across {len(cc.modules)} modules: "
+                          f"[cyan]{', '.join(cc.modules[:5])}[/]")
+
+    if result.metrics.cycles:
+        console.print("\n[bold]import cycles[/]")
+        for cycle in result.metrics.cycles[:5]:
+            sample = ", ".join(paths.get(f, "?").rsplit("/", 1)[-1] for f in cycle[:4])
+            console.print(f"  {len(cycle)} files: [dim]{sample}"
+                          f"{', …' if len(cycle) > 4 else ''}[/]")
+    store.close()
+    return 0
+
+
+def cmd_deps(args) -> int:
+    store, repo_id, _ = _open(args.path)
+    row = store.conn.execute(
+        "SELECT id FROM files WHERE repo_id = ? AND path = ?", (repo_id, args.file)
+    ).fetchone()
+    if row is None:
+        console.print(f"[red]not indexed:[/] {args.file}")
+        return 1
+    fid = int(row["id"])
+
+    metric = store.conn.execute(
+        "SELECT pagerank, fan_in, fan_out FROM file_metrics WHERE file_id = ?", (fid,)
+    ).fetchone()
+    if metric is None:
+        console.print("[yellow]no graph yet — run `repolens map` first[/]")
+        return 1
+    console.print(
+        f"[bold]{args.file}[/] [dim]rank {metric['pagerank']:.5f} · "
+        f"{metric['fan_in']} importers · {metric['fan_out']} dependencies[/]"
+    )
+
+    console.print("\n[bold]imports[/]")
+    for r in store.conn.execute(
+        "SELECT DISTINCT f.path, e.module FROM edges e JOIN files f ON f.id = e.dst_file "
+        "WHERE e.src_file = ? AND e.kind = 'depends' ORDER BY f.path LIMIT ?",
+        (fid, args.limit),
+    ):
+        console.print(f"  -> {r['path']} [dim]{r['module']}[/]")
+
+    console.print("\n[bold]imported by[/]")
+    for r in store.conn.execute(
+        "SELECT DISTINCT f.path FROM edges e JOIN files f ON f.id = e.src_file "
+        "WHERE e.dst_file = ? AND e.kind = 'depends' ORDER BY f.path LIMIT ?",
+        (fid, args.limit),
+    ):
+        console.print(f"  <- {r['path']}")
+
+    externals = store.conn.execute(
+        "SELECT DISTINCT dst_external FROM edges WHERE src_file = ? "
+        "AND kind = 'depends' AND dst_external IS NOT NULL ORDER BY dst_external",
+        (fid,),
+    ).fetchall()
+    if externals:
+        console.print("\n[bold]external[/]  [dim]"
+                      + ", ".join(r[0] for r in externals[:20]) + "[/]")
+    store.close()
+    return 0
+
+
+def cmd_ask(args) -> int:
+    store, repo_id, root = _open(args.path)
+    provider = None
+    try:
+        provider = get_provider(args.provider)
+    except Exception as exc:
+        console.print(f"[yellow]semantic channel unavailable:[/] {exc}")
+
+    model = get_model(args.model)
+    if model.model_id.startswith("echo"):
+        console.print(
+            "[yellow]no language model configured[/] — using the deterministic "
+            "stand-in. Retrieval, packing and citation checking are real; the "
+            "prose is not. Set ANTHROPIC_API_KEY for real answers."
+        )
+
+    with console.status("[bold blue]retrieving and answering"):
+        answer = ask(
+            store, repo_id, str(root), args.question, provider=provider,
+            model=model, budget=Budget(total=args.budget) if args.budget else None,
+            hits=args.hits, expand_graph=args.expand,
+        )
+
+    console.print()
+    # markup=False: citations are [path:start-end], which rich would otherwise
+    # parse as style tags and silently swallow.
+    console.print(answer.text, markup=False, highlight=False)
+    console.print()
+
+    if answer.evidence:
+        console.print("[bold]evidence[/]")
+        for ev in answer.evidence[: args.limit]:
+            mark = "~" if ev.kind == "skeleton" else " "
+            console.print(f" {mark} {ev.citation}  [dim]{ev.label[:40]}[/]")
+
+    bad = C_unsupported(answer)
+    if bad:
+        console.print(f"\n[red]unsupported citations stripped:[/] {', '.join(bad)}")
+    if answer.degraded:
+        console.print(f"[yellow]{answer.degraded}[/]")
+
+    console.print(f"\n[dim]{answer.evidence_set.report.line()}[/]")
+    console.print(f"[dim]{answer.line()}[/]")
+    store.close()
+    return 0
+
+
+def C_unsupported(answer):
+    from repolens.core.synth.citations import unsupported_paths
+
+    return unsupported_paths(answer.validation)
+
+
+# -- entry point --------------------------------------------------------------
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="repolens", description=__doc__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    i = sub.add_parser("index", help="build or refresh the index")
+    i.add_argument("path", nargs="?", default=".")
+    i.add_argument("--force", action="store_true", help="re-parse every file")
+    i.add_argument("--rehash", action="store_true", help="skip the stat fast-path")
+    i.add_argument("--include-generated", action="store_true")
+    i.add_argument("--workers", type=int, default=8)
+    i.add_argument("--embed", action="store_true", help="also build embeddings")
+    i.add_argument("--provider", default="auto")
+    i.add_argument("--analyze", action="store_true",
+                   help="also resolve imports and infer modules")
+    i.add_argument("--summarizer", default="auto")
+    i.set_defaults(func=cmd_index)
+
+    mp = sub.add_parser("map", help="module map, centrality and coupling")
+    mp.add_argument("path", nargs="?", default=".")
+    mp.add_argument("--limit", type=int, default=20)
+    mp.add_argument("--verbose", "-v", action="store_true", help="show summaries")
+    mp.add_argument("--summarizer", default="auto", help="auto | anthropic | heuristic")
+    mp.set_defaults(func=cmd_map)
+
+    dp = sub.add_parser("deps", help="what one file depends on, and what needs it")
+    dp.add_argument("file")
+    dp.add_argument("path", nargs="?", default=".")
+    dp.add_argument("--limit", type=int, default=25)
+    dp.set_defaults(func=cmd_deps)
+
+    e = sub.add_parser("embed", help="build embeddings for the indexed chunks")
+    e.add_argument("path", nargs="?", default=".")
+    e.add_argument("--provider", default="auto", help="auto | voyage | static | hashing")
+    e.set_defaults(func=cmd_embed)
+
+    se = sub.add_parser("search", help="hybrid search over the index")
+    se.add_argument("query")
+    se.add_argument("path", nargs="?", default=".")
+    se.add_argument("--mode", choices=MODES, default="hybrid")
+    se.add_argument("--limit", type=int, default=10)
+    se.add_argument("--provider", default="auto")
+    se.add_argument("--show", type=int, metavar="LINES", help="preview N lines per hit")
+    se.set_defaults(func=cmd_search)
+
+    ak = sub.add_parser("ask", help="answer a question with cited evidence")
+    ak.add_argument("question")
+    ak.add_argument("path", nargs="?", default=".")
+    ak.add_argument("--model", default="auto", help="auto | anthropic | echo")
+    ak.add_argument("--provider", default="auto")
+    ak.add_argument("--budget", type=int, help="context token budget")
+    ak.add_argument("--hits", type=int, default=30, help="candidates to pack from")
+    ak.add_argument("--limit", type=int, default=12, help="evidence lines to print")
+    ak.add_argument("--expand", action="store_true",
+                    help="also retrieve one-hop import neighbours")
+    ak.set_defaults(func=cmd_ask)
+
+    ev = sub.add_parser("eval", help="retrieval regression suite")
+    ev_sub = ev.add_subparsers(dest="eval_cmd", required=True)
+
+    er = ev_sub.add_parser("run", help="score every case against a fixture repo")
+    er.add_argument("--cases", default="evals/cases/flask.yaml")
+    er.add_argument("--repo", required=True, help="path to the pinned fixture repo")
+    er.add_argument("--tag", default="run")
+    er.add_argument("--modes", nargs="+", default=["lexical", "semantic", "hybrid"],
+                    choices=list(MODES))
+    er.add_argument("--provider", default="auto")
+    er.add_argument("--limit", type=int, default=10)
+    er.add_argument("--per-case", metavar="MODE", help="print per-case detail for MODE")
+    er.set_defaults(func=cmd_eval_run)
+
+    ea = ev_sub.add_parser("answers", help="score the full ask pipeline")
+    ea.add_argument("--cases", default="evals/cases/flask.yaml")
+    ea.add_argument("--repo", required=True)
+    ea.add_argument("--tag", default="answers")
+    ea.add_argument("--model", default="auto")
+    ea.add_argument("--provider", default="auto")
+    ea.set_defaults(func=cmd_eval_answers)
+
+    ec = ev_sub.add_parser("compare", help="diff two runs")
+    ec.add_argument("before")
+    ec.add_argument("after")
+    ec.add_argument("--mode", default="hybrid")
+    ec.set_defaults(func=cmd_eval_compare)
+
+    s = sub.add_parser("stats", help="what is in the index")
+    s.add_argument("path", nargs="?", default=".")
+    s.set_defaults(func=cmd_stats)
+
+    sh = sub.add_parser("show", help="symbols and chunks for one file")
+    sh.add_argument("file")
+    sh.add_argument("path", nargs="?", default=".")
+    sh.set_defaults(func=cmd_show)
+
+    g = sub.add_parser("grep", help="lexical search over the index")
+    g.add_argument("query")
+    g.add_argument("path", nargs="?", default=".")
+    g.add_argument("--limit", type=int, default=10)
+    g.set_defaults(func=cmd_grep)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,63 @@
+# Ground truth verified by reading Flask 3.0.3. Pinning the tag is what makes
+# these expectations stable -- on a moving HEAD, a passing case can start
+# failing because the code moved, not because retrieval regressed.
+fixture:
+  repo: flask
+  ref: "3.0.3"
+
+cases:
+  - id: session-cookie-signing
+    question: "Where are session cookies serialized and signed?"
+    intent: locate
+    must_cite: ["src/flask/sessions.py"]
+    nice_to_cite: ["src/flask/json/tag.py"]
+
+  - id: config-from-env
+    question: "How does Flask load configuration from environment variables?"
+    intent: locate
+    must_cite: ["src/flask/config.py"]
+
+  - id: request-context-push-pop
+    question: "Where is the request context pushed and popped?"
+    intent: locate
+    must_cite: ["src/flask/ctx.py"]
+    nice_to_cite: ["src/flask/globals.py"]
+
+  - id: blueprint-url-rules
+    question: "How are URL rules registered when a blueprint is attached to an app?"
+    intent: trace_dependency
+    must_cite: ["src/flask/sansio/blueprints.py"]
+    nice_to_cite: ["src/flask/sansio/app.py"]
+
+  - id: view-return-to-response
+    question: "What converts a view function's return value into a Response object?"
+    intent: locate
+    must_cite: ["src/flask/app.py"]
+    nice_to_cite: ["src/flask/helpers.py", "src/flask/wrappers.py"]
+
+  - id: cli-dev-server
+    question: "Where does the command line interface start the development server?"
+    intent: locate
+    must_cite: ["src/flask/cli.py"]
+
+  - id: template-rendering
+    question: "How does Flask find and render a Jinja template?"
+    intent: locate
+    must_cite: ["src/flask/templating.py"]
+
+  - id: class-based-view-dispatch
+    question: "How are class-based views turned into view functions and dispatched?"
+    intent: locate
+    must_cite: ["src/flask/views.py"]
+
+  - id: json-provider-selection
+    question: "How does Flask decide which JSON serializer to use for a response?"
+    intent: architecture
+    must_cite: ["src/flask/json/provider.py"]
+    nice_to_cite: ["src/flask/json/__init__.py"]
+
+  - id: error-handler-lookup
+    question: "How is an exception matched to a registered error handler?"
+    intent: trace_dependency
+    must_cite: ["src/flask/sansio/app.py"]
+    nice_to_cite: ["src/flask/app.py"]

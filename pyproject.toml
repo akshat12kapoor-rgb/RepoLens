@@ -1,0 +1,34 @@
+[project]
+name = "repolens"
+version = "0.1.0"
+description = "Local-first repository archaeology assistant"
+requires-python = ">=3.11"
+dependencies = [
+    "tree-sitter>=0.23",
+    "tree-sitter-language-pack>=1.0",
+    "pathspec>=0.12",
+    "rich>=13.0",
+    "numpy>=1.26",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+# Local semantic search. model2vec runs on numpy alone -- no torch, no GPU.
+local = ["model2vec>=0.3"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+repolens = "repolens.cli.main:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["repolens*"]
+
+[tool.setuptools.package-data]
+"repolens.core.store" = ["*.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
