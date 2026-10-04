@@ -452,3 +452,17 @@ def test_the_static_caveat_says_untested_does_not_mean_never_runs(store, project
     text = routed(store, project[0], "Which modules are untested?")[1].items[0].text
     assert "no DIRECT test, not that it never runs" in text
     assert "registration or dispatch" in text
+
+
+def test_the_least_covered_file_is_listed_separately_from_the_most_central_gap(repo, store, project):
+    """Centrality x gap ranks a big hub at 92% above a peripheral file at 20%;
+    "which file is least covered?" needs the lowest rates in their own list."""
+    rid = project[0]
+    report = repo.write(
+        "lcov.info",
+        "SF:pkg/hub.py\n" + "".join(f"DA:{i},1\n" for i in range(1, 12)) + "DA:12,0\nend_of_record\n"
+        "SF:pkg/store.py\nDA:1,1\nDA:2,0\nDA:3,0\nDA:4,0\nDA:5,0\nend_of_record\n", dedent=False)
+    CV.ingest(store, rid, repo.root, report)
+    text = routed(store, rid, "Which modules are untested?")[1].items[0].text
+    least = text[text.index("Least covered"):]
+    assert least.index("pkg/store.py") < least.index("pkg/hub.py"), "20% before 92%"

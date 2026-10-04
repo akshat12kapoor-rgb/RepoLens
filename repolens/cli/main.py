@@ -369,6 +369,142 @@ def cmd_eval_answers(args) -> int:
     return 0 if a["n_errors"] == 0 else 2
 
 
+def cmd_eval_gate(args) -> int:
+    from repolens.evals import answers as A
+    from repolens.evals import fixtures
+    from repolens.evals import gate as G
+    from repolens.evals.runner import check_fixture, load_cases
+
+    repo = Path(args.repo)
+    answers_cases = Path(args.answers_cases)
+    fixture, _ = load_cases(answers_cases)
+    if not repo.is_dir():
+        console.print(f"[red]no fixture at {repo}[/] — run `repolens eval prepare`")
+        return G.STALE
+    if (warning := check_fixture(repo, fixture)):
+        console.print(f"[red]{warning}[/]")
+        return G.STALE
+    try:
+        provider = get_provider(args.provider)
+    except Exception as exc:  # a missing embedding model must not read as a code failure
+        console.print(f"[red]embedding provider {args.provider!r} unavailable:[/] {exc}")
+        return G.STALE
+
+    current: dict = {"fixture_ref": str(fixture.get("ref")), "provider": provider.model_id}
+    suites = set(args.suites)
+    with console.status("[bold blue]running suites"):
+        if "retrieval" in suites:
+            current["retrieval"] = G.retrieval_snapshot(
+                [Path(c) for c in args.retrieval_cases], repo, provider)
+        if "routes" in suites:
+            current["routes"] = G.routes_snapshot([Path(c) for c in args.routes_cases], repo)
+        if "answers" in suites:
+            try:
+                model = A.CachingModel.replay(Path(args.cache_dir), args.model_id)
+            except FileNotFoundError as exc:
+                console.print(f"[yellow]no recorded replies:[/] {exc}")
+            else:
+                current["answers"] = G.answers_snapshot(
+                    answers_cases, repo, model, provider, plan_mode=args.plan,
+                    budget=Budget(total=args.budget))
+
+    if args.update_baseline:
+        errors = [c for c, v in current.get("answers", {}).get("cases", {}).items() if v["error"]]
+        if errors:
+            console.print(f"[red]refusing to record a baseline:[/] {len(errors)} answer case(s) "
+                          f"could not replay ({', '.join(errors[:3])}); re-record them first")
+            return G.STALE
+        console.print(f"[green]baseline written[/] {G.write_baseline(current, Path(args.baseline))}")
+        return G.OK
+
+    try:
+        baseline = G.read_baseline(Path(args.baseline))
+    except FileNotFoundError as exc:
+        console.print(f"[red]{exc}[/]")
+        return G.STALE
+    # Only judge the suites that were asked for.
+    baseline = {k: v for k, v in baseline.items()
+                if k not in ("retrieval", "routes", "answers") or k in suites}
+    verdict = G.compare(baseline, current, G.load_rules(Path(args.rules)))
+
+    table = Table("suite", "metric", "before", "after", "delta", box=None, pad_edge=False)
+    for row in verdict.rows:
+        d = row.delta
+        arrow = "" if d is None else ("[green]+[/]" if d > 1e-9 else "[red]-[/]" if d < -1e-9 else " ")
+        fmt = lambda v: "-" if v is None else f"{v:.3f}"
+        table.add_row(row.suite, row.metric, fmt(row.before), fmt(row.after),
+                      "-" if d is None else f"{arrow}{abs(d):.3f}")
+    console.print(table)
+    style = {"regression": "red", "stale": "yellow", "improvement": "green", "info": "dim"}
+    for f in sorted(verdict.findings, key=lambda f: ("regression", "stale", "improvement", "info").index(f.level)):
+        console.print(f"[{style[f.level]}]{f.level:11s}[/] {f.suite}: ", end="")
+        console.print(f.message, markup=False, highlight=False)
+    label = {G.OK: "[green]gate passed[/]", G.REGRESSION: "[red]REGRESSION[/]",
+             G.STALE: "[yellow]STALE — the gate cannot judge (not a code failure)[/]"}[verdict.code]
+    console.print(f"\n{label}")
+    return verdict.code
+
+
+def cmd_eval_generate(args) -> int:
+    import yaml
+
+    from repolens.evals import generate as G
+    from repolens.evals.runner import load_cases
+
+    repo = Path(args.repo)
+    fixture, _ = load_cases(Path(args.fixture_from))
+    fixture = {k: v for k, v in fixture.items() if k != "coverage_report"}
+    outputs = {
+        Path(args.symbols_out): G.symbol_cases(repo, args.src, limit=args.symbols),
+        Path(args.graph_out): G.graph_cases(repo, args.src, importers=args.importers,
+                                            imports=args.imports),
+    }
+    for path, cases in outputs.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(G.HEADER + yaml.safe_dump(
+            {"fixture": fixture, "cases": cases}, sort_keys=False, width=100))
+        console.print(f"[green]wrote[/] {path} [dim]({len(cases)} cases)[/]")
+    return 0
+
+
+def cmd_eval_routes(args) -> int:
+    from repolens.evals import routes as R
+
+    result = R.run([Path(c) for c in args.cases], Path(args.repo), tag=args.tag)
+    table = Table("case", "pass", "intent", "precision", "recall", box=None, pad_edge=False)
+    for sc in result.scores:
+        table.add_row(sc.case_id, "[green]ok[/]" if sc.passed else "[red]FAIL[/]", sc.intent,
+                      "-" if sc.precision is None else f"{sc.precision:.2f}",
+                      "-" if sc.recall is None else f"{sc.recall:.2f}")
+    console.print(table)
+    for sc in result.scores:
+        for failure in sc.failures:
+            console.print(f"  [red]{sc.case_id}[/] {failure}", highlight=False)
+    a = result.aggregate
+    console.print(f"\n[bold]{round(a['pass_rate'] * a['n_cases'])}/{a['n_cases']} pass[/]"
+                  + (f" · set precision {a['set_precision']:.3f} · recall {a['set_recall']:.3f}"
+                     if "set_precision" in a else ""))
+    if not args.no_save:
+        console.print(f"[dim]saved {R.save(result)}[/]")
+    return 0 if a["pass_rate"] == 1.0 else 1
+
+
+def cmd_eval_prepare(args) -> int:
+    from repolens.evals import fixtures
+    from repolens.evals.runner import load_cases
+
+    fixture, _ = load_cases(Path(args.cases))
+    try:
+        with console.status("[bold blue]preparing fixture") as status:
+            root = fixtures.prepare(fixture, Path(args.dest), provider=args.provider,
+                                    progress=lambda m: status.update(f"[bold blue]{m}"))
+    except fixtures.FixtureError as exc:
+        console.print(f"[red]{exc}[/]")
+        return 1
+    console.print(f"[green]fixture ready[/] {root}")
+    return 0
+
+
 def cmd_eval_answers_compare(args) -> int:
     from repolens.evals import answers as A
 
@@ -383,6 +519,12 @@ def cmd_eval_answers_compare(args) -> int:
         table.add_row(name, f"{v['before']:.3f}", f"{v['after']:.3f}",
                       f"{arrow}{abs(v['delta']):.3f}")
     console.print(table)
+    p_text = "no case changed" if d["p_sign"] is None else f"sign test p={d['p_sign']:.2f}"
+    console.print(
+        f"paired cases {d['paired']}: [green]{d['improved']} improved[/] · "
+        f"[red]{d['regressed']} regressed[/] · {d['unchanged']} unchanged · {p_text}"
+        + ("  [yellow](too few cases to tell a change from noise)[/]"
+           if d["p_sign"] is not None and d["p_sign"] > 0.05 else ""))
     if d["flipped"]:
         console.print("[bold]cases that changed outcome[/]")
         for f in d["flipped"]:
@@ -748,6 +890,54 @@ def build_parser() -> argparse.ArgumentParser:
     ea.add_argument("--model-id", default=None, help="with --replay: which recorded model")
     ea.add_argument("--no-save", action="store_true")
     ea.set_defaults(func=cmd_eval_answers)
+
+    gt = ev_sub.add_parser("gate", help="CI gate: compare against the committed baseline")
+    gt.add_argument("--repo", default=".eval-fixtures/flask")
+    gt.add_argument("--baseline", default="evals/baseline.json")
+    gt.add_argument("--rules", default="evals/gate.yaml")
+    gt.add_argument("--provider", default="static",
+                    help="embedding provider; not 'auto', so a missing model fails loudly")
+    gt.add_argument("--suites", nargs="+", default=["retrieval", "routes", "answers"],
+                    choices=["retrieval", "routes", "answers"])
+    gt.add_argument("--retrieval-cases", nargs="+",
+                    default=["evals/cases/flask.yaml", "evals/cases/flask_symbols.yaml"])
+    gt.add_argument("--routes-cases", nargs="+",
+                    default=["evals/cases/flask_routes_generated.yaml",
+                             "evals/cases/flask_routes.yaml"])
+    gt.add_argument("--answers-cases", default="evals/cases/flask_answers.yaml")
+    gt.add_argument("--cache-dir", default="evals/cache")
+    gt.add_argument("--model-id", default=None, help="which recorded model to replay")
+    gt.add_argument("--plan", default="rules", choices=["off", "rules", "llm"])
+    gt.add_argument("--budget", type=int, default=12000)
+    gt.add_argument("--update-baseline", action="store_true",
+                    help="record the current results as the new bar (review the diff)")
+    gt.set_defaults(func=cmd_eval_gate)
+
+    eg = ev_sub.add_parser("generate", help="generate cases with ground truth from `ast`")
+    eg.add_argument("--repo", required=True)
+    eg.add_argument("--src", default="src", help="source root holding the package")
+    eg.add_argument("--fixture-from", default="evals/cases/flask_answers.yaml")
+    eg.add_argument("--symbols-out", default="evals/cases/flask_symbols.yaml")
+    eg.add_argument("--graph-out", default="evals/cases/flask_routes_generated.yaml")
+    eg.add_argument("--symbols", type=int, default=14)
+    eg.add_argument("--importers", type=int, default=10)
+    eg.add_argument("--imports", type=int, default=8)
+    eg.set_defaults(func=cmd_eval_generate)
+
+    er2 = ev_sub.add_parser("routes", help="score the planner and graph/coverage routes (no model)")
+    er2.add_argument("--cases", nargs="+",
+                     default=["evals/cases/flask_routes_generated.yaml",
+                              "evals/cases/flask_routes.yaml"])
+    er2.add_argument("--repo", required=True)
+    er2.add_argument("--tag", default="routes")
+    er2.add_argument("--no-save", action="store_true")
+    er2.set_defaults(func=cmd_eval_routes)
+
+    ep = ev_sub.add_parser("prepare", help="clone, index and analyse a case file's fixture")
+    ep.add_argument("--cases", default="evals/cases/flask_answers.yaml")
+    ep.add_argument("--dest", default=".eval-fixtures")
+    ep.add_argument("--provider", default="auto")
+    ep.set_defaults(func=cmd_eval_prepare)
 
     eac = ev_sub.add_parser("answers-compare", help="diff two answer runs")
     eac.add_argument("before")

@@ -311,6 +311,12 @@ def coverage(store, repo_id: int, plan: Plan, base_score: float) -> Routed:
                          f"(top {MAX_PARTIAL_ROWS}):")
             for r in partial[:MAX_PARTIAL_ROWS]:
                 lines.append(f"  {r.path} [{r.module or '-'}] rank {r.pagerank:.5f}: {r.status}")
+            # "Which file is least covered?" is a different question from "which
+            # gap matters most": a central file at 92% outranks a peripheral one at
+            # 40% above, so the lowest rates need their own list.
+            lines.append(f"Least covered (measured), lowest line rate first (top {MAX_PARTIAL_ROWS}):")
+            for r in sorted(partial, key=lambda r: (r.line_rate, r.path))[:MAX_PARTIAL_ROWS]:
+                lines.append(f"  {r.path}: {r.status}")
 
         modules: dict[str, dict] = {}
         for r in rows:

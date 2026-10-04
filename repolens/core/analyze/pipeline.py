@@ -75,7 +75,7 @@ def analyze_repo(
     cache = M.cached_summaries(store, repo_id)
     summarized = reused = 0
     for module in inference.modules:
-        module.members_sha = M.members_sha(store, module)
+        module.members_sha = M.members_sha(store, module, type(summarizer).__name__)
         hit = cache.get(module.members_sha)
         if hit:
             module.summary = hit

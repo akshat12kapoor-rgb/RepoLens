@@ -47,7 +47,7 @@ class Module:
     fan_out: int = 0
     instability: float = 0.0
     summary: str = ""
-    members_sha: str = ""   # cache key: changes only when membership or content does
+    members_sha: str = ""   # cache key: every input of the summary (see members_sha())
 
     def top_members(self, n: int = 8) -> list[int]:
         return sorted(self.members, key=lambda f: -self.centrality.get(f, 0.0))[:n]
@@ -296,20 +296,38 @@ def _score(modules: list[Module], g: Graph, is_test) -> None:
         )
 
 
-def members_sha(store, module: Module) -> str:
-    """Hash of the module's members and their contents.
+SUMMARY_TOP_MEMBERS = 12  # covers every "top N" the summarizers look at
 
-    This is the summary cache key, so re-analysing a repo where one module
-    changed re-summarises that module and nothing else.
+
+def members_sha(store, module: Module, variant: str = "") -> str:
+    """The summary cache key: everything a module's summary is derived from.
+
+    Membership and file contents are not enough. The summary names the module's
+    most central files and quotes its fan-in/fan-out, so the *ranking* and the
+    graph numbers are inputs too -- when the import graph changes (a parser fix
+    that finds lazy imports) while no file does, a content-only key reuses a
+    summary that describes the old graph. `variant` separates summarizers, so a
+    heuristic summary is never served in place of a model's.
+
+    Same rule as the embedding cache: the key must cover every input of the
+    value it guards, or an edit silently reuses stale output.
     """
     if not module.members:
-        return hashlib.sha256(b"").hexdigest()
+        return hashlib.sha256(variant.encode()).hexdigest()
     rows = store.conn.execute(
-        "SELECT sha256 FROM files WHERE id IN (%s) ORDER BY path"
+        "SELECT id, path, sha256 FROM files WHERE id IN (%s) ORDER BY path"
         % ",".join("?" * len(module.members)),
         module.members,
     ).fetchall()
-    return hashlib.sha256("".join(r[0] for r in rows).encode()).hexdigest()
+    path_of = {r["id"]: r["path"] for r in rows}
+    top = [path_of.get(f, "") for f in module.top_members(SUMMARY_TOP_MEMBERS)]
+    parts = [
+        variant, module.name, module.path_prefix, module.role,
+        f"{module.fan_in}/{module.fan_out}/{module.instability:.4f}",
+        "|".join(top),
+        "".join(r["sha256"] for r in rows),
+    ]
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 
 
 def cached_summaries(store, repo_id: int) -> dict[str, str]:

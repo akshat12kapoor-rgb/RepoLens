@@ -566,7 +566,7 @@ nothing else.
 | M3 ✅ | Import resolution, graph, module clustering + summaries | **done** — 100% import resolution on Flask/Django, 99% on vite |
 | M4 ◐ | Budgeter, skeletons, synthesis, citation validation, `ask` | **partly** — enforcement built and adversarially tested; a real model has run (Gemini, smoke test); planner and rerank built; the ≥0.95 target still needs an answer-quality eval |
 | M5 ✅ | Coverage (static + dynamic), risk ranking | **built** — static links (re-exports, aliases, inheritance) + Cobertura/lcov; checked against Flask's real test run (22/22 `src/` files agree). Symbol-level refinement not built |
-| M6 | Eval harness, 40+ cases, `compare`, CI gate | A model swap produces a signed delta table |
+| M6 ◐ | Eval harness, 40+ cases, `compare`, CI gate | **built, with caveats** — 68 cases across three suites (24 retrieval, 30 route, 14 answer), exact-set cases generated from `ast`, signed delta tables with a sign test, a gate that replays recorded replies (exit 0 / 1 regression / 2 stale). The workflow has not run on GitHub; one model has a full recording; capable models saturate the answer suite |
 | M7 | FastAPI + SSE, graph viz endpoint | End-to-end from a cold repo in one command |
 
 M1–M2 are the load-bearing ones: symbol-aware chunking and honest hybrid retrieval
@@ -609,6 +609,29 @@ Git calls this "racily clean" and re-hashes; so does RepoLens.
 anonymous arrow functions to the grammar, so a 2,400-line spec file indexed as
 zero symbols. Their title strings are the most citable thing in a test suite --
 and they give M5's coverage edges something to attach to.
+
+**An eval must not grade the tool against itself (M6).** Cases generated from
+the index would pass by construction, so the graph cases take their ground truth
+from `ast` and a separate, deliberately narrow import resolver. The first run
+disagreed on 8 of 18 cases: some were bugs in that resolver, and one was a real
+defect in the parser (imports below depth 3 were never recorded). A disagreement
+with an independent oracle is information; agreement with your own index is not.
+
+**A cache key must cover every input of the value it guards (M6).** The
+embedding cache already follows this. The module-summary cache did not: it
+hashed file contents, but a summary also names the most central members and
+quotes fan-in/out, so a change to the graph alone reused a stale summary and a
+fresh checkout differed from an updated one. The CI rehearsal -- cloning fresh
+and replaying recorded replies -- found it as a stale-cache result, which is why
+the gate separates "stale" (exit 2) from "regression" (exit 1).
+
+**Replay-based gating trades coverage of change for reproducibility.** Any change
+to packing, ranking, planning or prompts changes the prompt hash, so recorded
+replies stop applying and the gate reports stale until the suite is re-recorded
+and the baseline deliberately updated. That is the intent -- a stale reply must
+never be scored as if it belonged to new behaviour -- but it makes a re-record
+(model calls, quota) the price of any retrieval change, and the free Gemini tier
+caps that at ~20 calls per model per day.
 
 **Citation coverage is containment, not overlap.** The first implementation
 accepted a citation if its range overlapped anything shown. That let a model

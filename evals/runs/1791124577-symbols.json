@@ -1,0 +1,574 @@
+{
+  "tag": "symbols",
+  "meta": {
+    "cases_file": "evals/cases/flask_symbols.yaml",
+    "repo": "/private/tmp/claude-501/-Users-akshatkapoor-Desktop-projects-RepoLens/48c9e16b-db64-45da-86aa-a33c2531db20/scratchpad/fx/flask",
+    "fixture": {
+      "repo": "flask",
+      "url": "https://github.com/pallets/flask.git",
+      "ref": "3.0.3"
+    },
+    "provider": "model2vec/potion-retrieval-32M",
+    "weights": null,
+    "limit": 10,
+    "warning": null,
+    "timestamp": 1791124577
+  },
+  "by_mode": {
+    "hybrid": {
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 0.869047619047619,
+      "precision_at_10": 0.17568027210884354,
+      "noise_at_10": 0.0,
+      "latency_ms": 2.826065428442754,
+      "found_at_10": 1.0
+    },
+    "lexical": {
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 0.9428571428571428,
+      "precision_at_10": 0.17670068027210886,
+      "noise_at_10": 0.0,
+      "latency_ms": 1.5446310712182563,
+      "found_at_10": 1.0
+    }
+  },
+  "cases": [
+    {
+      "case_id": "symbol-AppGroup",
+      "mode": "hybrid",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.14285714285714285,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/cli.py",
+        "tests/test_cli.py",
+        "src/flask/testing.py",
+        "src/flask/blueprints.py",
+        "src/flask/sansio/scaffold.py",
+        "src/flask/views.py",
+        "src/flask/json/tag.py"
+      ],
+      "latency_ms": 13.927290998253739
+    },
+    {
+      "case_id": "symbol-Config",
+      "mode": "hybrid",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.14285714285714285,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/config.py",
+        "src/flask/sansio/app.py",
+        "src/flask/wrappers.py",
+        "src/flask/sansio/scaffold.py",
+        "tests/test_config.py",
+        "src/flask/views.py",
+        "src/flask/app.py"
+      ],
+      "latency_ms": 1.9950839996454306
+    },
+    {
+      "case_id": "symbol-AppContext",
+      "mode": "hybrid",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.14285714285714285,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/ctx.py",
+        "src/flask/app.py",
+        "src/flask/cli.py",
+        "src/flask/sansio/app.py",
+        "tests/test_cli.py",
+        "tests/test_signals.py",
+        "tests/test_testing.py"
+      ],
+      "latency_ms": 2.256708001368679
+    },
+    {
+      "case_id": "symbol-DebugFilesKeyError",
+      "mode": "hybrid",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.14285714285714285,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/debughelpers.py",
+        "src/flask/sansio/app.py",
+        "tests/test_basic.py",
+        "src/flask/wrappers.py",
+        "src/flask/app.py",
+        "src/flask/cli.py",
+        "src/flask/sansio/scaffold.py"
+      ],
+      "latency_ms": 2.502916002413258
+    },
+    {
+      "case_id": "symbol-get_debug_flag",
+      "mode": "hybrid",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 0.3333333333333333,
+      "precision_at_10": 0.14285714285714285,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 3,
+      "top_files": [
+        "src/flask/cli.py",
+        "src/flask/sansio/app.py",
+        "src/flask/helpers.py",
+        "src/flask/app.py",
+        "tests/test_helpers.py",
+        "tests/test_cli.py",
+        "src/flask/config.py"
+      ],
+      "latency_ms": 2.369875001022592
+    },
+    {
+      "case_id": "symbol-jsonify",
+      "mode": "hybrid",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 0.3333333333333333,
+      "precision_at_10": 0.16666666666666666,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 3,
+      "top_files": [
+        "src/flask/app.py",
+        "tests/test_json.py",
+        "src/flask/json/__init__.py",
+        "tests/test_basic.py",
+        "src/flask/json/provider.py",
+        "src/flask/sansio/blueprints.py"
+      ],
+      "latency_ms": 1.5473749990633223
+    },
+    {
+      "case_id": "symbol-DefaultJSONProvider",
+      "mode": "hybrid",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.2,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/json/provider.py",
+        "tests/test_json.py",
+        "src/flask/json/tag.py",
+        "src/flask/json/__init__.py",
+        "src/flask/sansio/app.py"
+      ],
+      "latency_ms": 1.9232919985370245
+    },
+    {
+      "case_id": "symbol-JSONTag",
+      "mode": "hybrid",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.25,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/json/tag.py",
+        "src/flask/json/provider.py",
+        "tests/test_json_tag.py",
+        "tests/test_json.py"
+      ],
+      "latency_ms": 1.6667909985699225
+    },
+    {
+      "case_id": "symbol-create_logger",
+      "mode": "hybrid",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.14285714285714285,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/logging.py",
+        "src/flask/sansio/app.py",
+        "tests/test_logging.py",
+        "src/flask/app.py",
+        "examples/tutorial/flaskr/__init__.py",
+        "src/flask/sansio/blueprints.py",
+        "src/flask/views.py"
+      ],
+      "latency_ms": 1.831040997785749
+    },
+    {
+      "case_id": "symbol-BlueprintSetupState",
+      "mode": "hybrid",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.3333333333333333,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/sansio/blueprints.py",
+        "src/flask/sansio/app.py",
+        "src/flask/sansio/scaffold.py"
+      ],
+      "latency_ms": 1.9087500004388858
+    },
+    {
+      "case_id": "symbol-Scaffold",
+      "mode": "hybrid",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.14285714285714285,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/sansio/scaffold.py",
+        "src/flask/views.py",
+        "src/flask/json/tag.py",
+        "src/flask/sansio/blueprints.py",
+        "src/flask/wrappers.py",
+        "src/flask/blueprints.py",
+        "src/flask/app.py"
+      ],
+      "latency_ms": 1.8117910003638826
+    },
+    {
+      "case_id": "symbol-NullSession",
+      "mode": "hybrid",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.2,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/sessions.py",
+        "src/flask/views.py",
+        "tests/test_testing.py",
+        "tests/test_config.py",
+        "tests/test_reqctx.py"
+      ],
+      "latency_ms": 1.9995840011688415
+    },
+    {
+      "case_id": "symbol-DispatchingJinjaLoader",
+      "mode": "hybrid",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 0.5,
+      "precision_at_10": 0.14285714285714285,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 2,
+      "top_files": [
+        "src/flask/sansio/app.py",
+        "src/flask/templating.py",
+        "src/flask/sansio/scaffold.py",
+        "src/flask/views.py",
+        "src/flask/debughelpers.py",
+        "src/flask/app.py",
+        "tests/test_templating.py"
+      ],
+      "latency_ms": 1.9573339995986316
+    },
+    {
+      "case_id": "symbol-EnvironBuilder",
+      "mode": "hybrid",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.16666666666666666,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/testing.py",
+        "tests/test_testing.py",
+        "tests/test_reqctx.py",
+        "src/flask/app.py",
+        "src/flask/views.py",
+        "src/flask/sansio/scaffold.py"
+      ],
+      "latency_ms": 1.8670839999685995
+    },
+    {
+      "case_id": "symbol-AppGroup",
+      "mode": "lexical",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.14285714285714285,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/cli.py",
+        "src/flask/blueprints.py",
+        "src/flask/sansio/scaffold.py",
+        "tests/test_cli.py",
+        "src/flask/testing.py",
+        "src/flask/views.py",
+        "src/flask/json/tag.py"
+      ],
+      "latency_ms": 2.0175419995211996
+    },
+    {
+      "case_id": "symbol-Config",
+      "mode": "lexical",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.125,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/config.py",
+        "src/flask/views.py",
+        "src/flask/sansio/scaffold.py",
+        "src/flask/wrappers.py",
+        "src/flask/app.py",
+        "tests/test_config.py",
+        "src/flask/json/tag.py",
+        "src/flask/sansio/app.py"
+      ],
+      "latency_ms": 1.3878749996365514
+    },
+    {
+      "case_id": "symbol-AppContext",
+      "mode": "lexical",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.14285714285714285,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/ctx.py",
+        "src/flask/app.py",
+        "src/flask/sansio/app.py",
+        "src/flask/cli.py",
+        "tests/test_cli.py",
+        "tests/test_testing.py",
+        "tests/test_signals.py"
+      ],
+      "latency_ms": 1.8661249996512197
+    },
+    {
+      "case_id": "symbol-DebugFilesKeyError",
+      "mode": "lexical",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.14285714285714285,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/debughelpers.py",
+        "src/flask/sansio/app.py",
+        "src/flask/wrappers.py",
+        "src/flask/app.py",
+        "tests/test_basic.py",
+        "src/flask/sansio/scaffold.py",
+        "src/flask/cli.py"
+      ],
+      "latency_ms": 1.8554169982962776
+    },
+    {
+      "case_id": "symbol-get_debug_flag",
+      "mode": "lexical",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.14285714285714285,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/helpers.py",
+        "src/flask/sansio/app.py",
+        "src/flask/cli.py",
+        "tests/test_helpers.py",
+        "tests/test_cli.py",
+        "src/flask/app.py",
+        "src/flask/config.py"
+      ],
+      "latency_ms": 1.7287079972447827
+    },
+    {
+      "case_id": "symbol-jsonify",
+      "mode": "lexical",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 0.2,
+      "precision_at_10": 0.16666666666666666,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 5,
+      "top_files": [
+        "src/flask/app.py",
+        "tests/test_json.py",
+        "tests/test_basic.py",
+        "src/flask/sansio/blueprints.py",
+        "src/flask/json/__init__.py",
+        "src/flask/views.py"
+      ],
+      "latency_ms": 1.2296669992792886
+    },
+    {
+      "case_id": "symbol-DefaultJSONProvider",
+      "mode": "lexical",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.25,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/json/provider.py",
+        "src/flask/json/tag.py",
+        "src/flask/json/__init__.py",
+        "tests/test_json.py"
+      ],
+      "latency_ms": 1.542958001664374
+    },
+    {
+      "case_id": "symbol-JSONTag",
+      "mode": "lexical",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.25,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/json/tag.py",
+        "src/flask/json/provider.py",
+        "tests/test_json_tag.py",
+        "tests/test_json.py"
+      ],
+      "latency_ms": 1.354791998892324
+    },
+    {
+      "case_id": "symbol-create_logger",
+      "mode": "lexical",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.14285714285714285,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/logging.py",
+        "src/flask/sansio/app.py",
+        "tests/test_logging.py",
+        "examples/tutorial/flaskr/__init__.py",
+        "src/flask/app.py",
+        "src/flask/sansio/blueprints.py",
+        "src/flask/json/tag.py"
+      ],
+      "latency_ms": 1.4457910001510754
+    },
+    {
+      "case_id": "symbol-BlueprintSetupState",
+      "mode": "lexical",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.3333333333333333,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/sansio/blueprints.py",
+        "src/flask/sansio/app.py",
+        "docs/conf.py"
+      ],
+      "latency_ms": 1.5364169994427357
+    },
+    {
+      "case_id": "symbol-Scaffold",
+      "mode": "lexical",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.14285714285714285,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/sansio/scaffold.py",
+        "src/flask/views.py",
+        "src/flask/json/tag.py",
+        "src/flask/sansio/blueprints.py",
+        "src/flask/blueprints.py",
+        "src/flask/app.py",
+        "src/flask/wrappers.py"
+      ],
+      "latency_ms": 1.2580420006997883
+    },
+    {
+      "case_id": "symbol-NullSession",
+      "mode": "lexical",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.2,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/sessions.py",
+        "src/flask/views.py",
+        "tests/test_testing.py",
+        "tests/test_config.py",
+        "tests/test_reqctx.py"
+      ],
+      "latency_ms": 1.5418750008393545
+    },
+    {
+      "case_id": "symbol-DispatchingJinjaLoader",
+      "mode": "lexical",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.125,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/templating.py",
+        "src/flask/sansio/app.py",
+        "src/flask/sansio/scaffold.py",
+        "src/flask/debughelpers.py",
+        "src/flask/views.py",
+        "src/flask/app.py",
+        "tests/test_templating.py",
+        "tests/conftest.py"
+      ],
+      "latency_ms": 1.470667000830872
+    },
+    {
+      "case_id": "symbol-EnvironBuilder",
+      "mode": "lexical",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "precision_at_10": 0.16666666666666666,
+      "noise_at_10": 0.0,
+      "first_hit_rank": 1,
+      "top_files": [
+        "src/flask/testing.py",
+        "src/flask/app.py",
+        "src/flask/views.py",
+        "tests/test_testing.py",
+        "tests/test_reqctx.py",
+        "src/flask/config.py"
+      ],
+      "latency_ms": 1.3889590009057429
+    }
+  ]
+}

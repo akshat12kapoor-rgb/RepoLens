@@ -209,3 +209,53 @@ def test_editing_a_module_invalidates_only_its_summary(repo, store, index):
     second = analyze_repo(store, repo_id, repo.root)
     assert second.summarized == 1, "only the changed module should re-summarise"
     assert second.reused == first.summarized - 1
+
+
+# -- the summary cache key covers every input of the summary ---------------------
+
+
+def _module(store, repo_id, g, metrics):
+    return M.infer(store, repo_id, g, metrics).modules[0]
+
+
+def test_the_summary_key_changes_when_the_member_ranking_changes(repo, store, analyzed):
+    """Same files, same contents, different centrality order: the summary names
+    the most central files, so a content-only key served a stale one."""
+    repo.write("pkg/__init__.py", "")
+    repo.write("pkg/hub.py", "def hub(): pass\n")
+    repo.write("pkg/a.py", "from .hub import hub\n\ndef a(): return hub()\n")
+    repo.write("pkg/b.py", "from .hub import hub\n\ndef b(): return hub()\n")
+    g, metrics, rid = analyzed()
+    module = _module(store, rid, g, metrics)
+    assert len(set(module.centrality.values())) > 1, "the fixture needs a real ranking"
+    before = M.members_sha(store, module)
+
+    module.centrality = {f: -c for f, c in module.centrality.items()}  # reverse the ranking
+    assert M.members_sha(store, module) != before
+
+
+def test_the_summary_key_changes_with_the_graph_numbers_it_quotes(repo, store, analyzed):
+    repo.write("pkg/__init__.py", "")
+    repo.write("pkg/a.py", "def a(): pass\n")
+    g, metrics, rid = analyzed()
+    module = _module(store, rid, g, metrics)
+    base = M.members_sha(store, module)
+    module.fan_in += 1
+    assert M.members_sha(store, module) != base
+
+
+def test_different_summarizers_never_share_a_cache_entry(repo, store, analyzed):
+    repo.write("pkg/__init__.py", "")
+    repo.write("pkg/a.py", "def a(): pass\n")
+    g, metrics, rid = analyzed()
+    module = _module(store, rid, g, metrics)
+    assert M.members_sha(store, module, "Heuristic") != M.members_sha(store, module, "Anthropic")
+    assert M.members_sha(store, module, "Heuristic") == M.members_sha(store, module, "Heuristic")
+
+
+def test_an_unchanged_module_keeps_its_key(repo, store, analyzed):
+    repo.write("pkg/__init__.py", "")
+    repo.write("pkg/a.py", "def a(): pass\n")
+    g, metrics, rid = analyzed()
+    first = M.members_sha(store, _module(store, rid, g, metrics))
+    assert first == M.members_sha(store, _module(store, rid, g, metrics))

@@ -23,6 +23,7 @@ _local = threading.local()
 
 MAX_SIGNATURE_CHARS = 400
 MAX_DOCSTRING_CHARS = 1200
+MAX_IMPORT_DEPTH = 64  # nesting guard only; see _import_nodes
 MAX_HEADER_CHARS = 2000
 
 
@@ -191,14 +192,21 @@ class TreeSitterLanguage:
         return refs
 
     def _import_nodes(self, root: Node) -> Iterable[Node]:
-        """Imports at file scope, plus one level in (guarded/lazy imports)."""
+        """Every import statement in the file, wherever it sits.
+
+        Not just file scope: a lazy `from .x import y` inside a method (the usual
+        way to break an import-time cycle) is still a dependency, and stopping at
+        a fixed depth silently dropped them -- Flask's `app.py -> debughelpers`
+        was missing from the graph, and so were the tests' links through it.
+        The depth cap is only a guard against pathological nesting.
+        """
         stack = list(root.named_children)
         depth = {id(n): 0 for n in stack}
         while stack:
             node = stack.pop()
             if node.type in self.IMPORT_NODES:
                 yield node
-            elif depth[id(node)] < 3:
+            elif depth[id(node)] < MAX_IMPORT_DEPTH:
                 for child in node.named_children:
                     depth[id(child)] = depth[id(node)] + 1
                     stack.append(child)

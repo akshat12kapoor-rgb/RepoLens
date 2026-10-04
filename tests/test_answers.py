@@ -346,3 +346,39 @@ def test_the_same_name_stated_as_fact_is_still_checked(evidence):
     ok, checked, bad = A.claim_support(
         "The setting `FLASK_DATABASE__HOST` is read here [pkg/sessions.py:10-14].", evidence)
     assert (ok, checked) == (0, 1) and bad
+
+
+# -- paired comparison ---------------------------------------------------------
+
+
+def test_the_sign_test_is_exact_and_honest_about_small_samples():
+    assert A.sign_test(0, 0) is None
+    assert A.sign_test(3, 0) == pytest.approx(0.25), "three wins out of three is still p=0.25"
+    assert A.sign_test(8, 0) == pytest.approx(2 * (1 / 256))
+    assert A.sign_test(5, 5) == 1.0
+    assert A.sign_test(1, 4) == A.sign_test(4, 1), "symmetric"
+
+
+def test_diff_counts_flips_and_ignores_cases_that_could_not_run():
+    def run(*cases):
+        return {"aggregate": {}, "cases": [
+            {"case_id": c, "passed": p, "failures": [], "error": e} for c, p, e in cases]}
+
+    d = A.diff(run(("a", True, None), ("b", False, None), ("c", True, None), ("d", False, "boom")),
+               run(("a", False, None), ("b", True, None), ("c", True, None), ("d", True, None)))
+    assert (d["paired"], d["improved"], d["regressed"], d["unchanged"]) == (3, 1, 1, 1)
+    assert d["p_sign"] == 1.0
+
+
+def test_a_fact_cannot_be_satisfied_by_a_citation_path_alone():
+    """The stand-in only emits citations; it passed two cases by 'mentioning'
+    blueprints inside [src/flask/blueprints.py:1-9]."""
+    only_cited = "Relevant code appears at [src/flask/blueprints.py:1-9]."
+    assert A.fact_check(only_cited, [["blueprints"]]) == (0.0, ["blueprints"])
+    stated = "The lowest file is src/flask/blueprints.py [src/flask/blueprints.py:1-9]."
+    assert A.fact_check(stated, [["blueprints"]]) == (1.0, [])
+
+
+def test_prose_strips_citations_but_keeps_ordinary_brackets():
+    assert "[1, 2]" in A.prose("a list [1, 2] and [pkg/a.py:3-9] and [pkg/b.py:4]")
+    assert "pkg/a.py" not in A.prose("see [pkg/a.py:3-9]")

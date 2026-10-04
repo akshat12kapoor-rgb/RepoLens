@@ -1,0 +1,17 @@
+# Gate tolerances. Defaults live in repolens/evals/gate.py; this file exists so a
+# change to the bar is a reviewed diff rather than a code edit.
+#
+# Per-case rules are not configurable on purpose: a case that passed in the
+# baseline and fails now is always a regression, whatever the averages do.
+
+retrieval:
+  mrr_drop: 0.02          # aggregate MRR may fall this much (rank noise from the embedder)
+  recall_at_10_drop: 0.0  # recall@10 may not fall at all
+
+routes:
+  pass_rate_drop: 0.0     # these are exact facts; there is no noise to tolerate
+
+answers:
+  pass_rate_drop: 0.0
+  claim_support_drop: 0.05  # identifier claims that match the cited lines
+  unsupported_max: 0        # a citation to code that was never shown

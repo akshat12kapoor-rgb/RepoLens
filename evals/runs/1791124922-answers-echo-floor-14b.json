@@ -1,0 +1,480 @@
+{
+  "tag": "echo-floor-14b",
+  "meta": {
+    "cases_file": "evals/cases/flask_answers.yaml",
+    "repo": "/private/tmp/claude-501/-Users-akshatkapoor-Desktop-projects-RepoLens/48c9e16b-db64-45da-86aa-a33c2531db20/scratchpad/fxd/flask",
+    "fixture": {
+      "repo": "flask",
+      "url": "https://github.com/pallets/flask.git",
+      "ref": "3.0.3",
+      "coverage_report": "evals/fixtures/flask-3.0.3-coverage.xml"
+    },
+    "model": "echo-v1",
+    "plan": "rules",
+    "rerank": false,
+    "budget": 12000,
+    "hits": 30,
+    "warning": null,
+    "timestamp": 1791124922,
+    "tag": "echo-floor-14b",
+    "cache_hits": null,
+    "model_calls": null
+  },
+  "aggregate": {
+    "n_cases": 14,
+    "n_errors": 0,
+    "pass_rate": 0.0,
+    "fact_recall": 0.0,
+    "claims_checked": 0,
+    "file_precision": 0.5833333333333333,
+    "file_recall": 0.3333333333333333,
+    "abstention": 0.0,
+    "citation_precision": 1.0,
+    "citation_recall": 1.0,
+    "unsupported_total": 0,
+    "forbidden_total": 0,
+    "tokens_in": 12754.285714285714,
+    "latency_ms": 6.582187429168179
+  },
+  "cases": [
+    {
+      "case_id": "session-cookie-signing",
+      "passed": false,
+      "failures": [
+        "missing facts: ['itsdangerous', 'URLSafeTimedSerializer', 'SecureCookieSessionInterface', 'cookie-session']"
+      ],
+      "fact_recall": 0.0,
+      "missing": [
+        "itsdangerous",
+        "URLSafeTimedSerializer",
+        "SecureCookieSessionInterface",
+        "cookie-session"
+      ],
+      "forbidden": [],
+      "claim_support": null,
+      "claims_checked": 0,
+      "unsupported_claims": [],
+      "file_precision": null,
+      "file_recall": null,
+      "extra_files": [],
+      "missing_files": [],
+      "abstained": null,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "unsupported": 0,
+      "tokens_in": 12939,
+      "tokens_out": 94,
+      "latency_ms": 24.645790999784367,
+      "plan": "general",
+      "rerank": "",
+      "error": null,
+      "answer": "Based on the retrieved context, the relevant code is in 4 location(s).\n- Relevant code appears at [src/flask/sessions.py:24-379].\n- Relevant code appears at [src/flask/json/provider.py:19-215].\n- Relevant code appears at [src/flask/sessions.py:288-379].\n- Relevant code appears at [tests/test_testing.py:169-209]."
+    },
+    {
+      "case_id": "config-from-env",
+      "passed": false,
+      "failures": [
+        "missing facts: ['from_prefixed_env', 'FLASK_', 'from_envvar']"
+      ],
+      "fact_recall": 0.0,
+      "missing": [
+        "from_prefixed_env",
+        "FLASK_",
+        "from_envvar"
+      ],
+      "forbidden": [],
+      "claim_support": null,
+      "claims_checked": 0,
+      "unsupported_claims": [],
+      "file_precision": null,
+      "file_recall": null,
+      "extra_files": [],
+      "missing_files": [],
+      "abstained": null,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "unsupported": 0,
+      "tokens_in": 12691,
+      "tokens_out": 95,
+      "latency_ms": 7.360875002632383,
+      "plan": "general",
+      "rerank": "",
+      "error": null,
+      "answer": "Based on the retrieved context, the relevant code is in 4 location(s).\n- Relevant code appears at [src/flask/config.py:20-370].\n- Relevant code appears at [src/flask/cli.py:37-1105].\n- Relevant code appears at [src/flask/json/__init__.py:13-170].\n- Relevant code appears at [examples/tutorial/flaskr/__init__.py:6-31]."
+    },
+    {
+      "case_id": "request-context-push-pop",
+      "passed": false,
+      "failures": [
+        "missing facts: ['RequestContext', 'push', 'pop']"
+      ],
+      "fact_recall": 0.0,
+      "missing": [
+        "RequestContext",
+        "push",
+        "pop"
+      ],
+      "forbidden": [],
+      "claim_support": null,
+      "claims_checked": 0,
+      "unsupported_claims": [],
+      "file_precision": null,
+      "file_recall": null,
+      "extra_files": [],
+      "missing_files": [],
+      "abstained": null,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "unsupported": 0,
+      "tokens_in": 12795,
+      "tokens_out": 87,
+      "latency_ms": 6.420834000891773,
+      "plan": "locate",
+      "rerank": "",
+      "error": null,
+      "answer": "Based on the retrieved context, the relevant code is in 4 location(s).\n- Relevant code appears at [src/flask/ctx.py:29-449].\n- Relevant code appears at [src/flask/app.py:72-1498].\n- Relevant code appears at [src/flask/__init__.py:46-60].\n- Relevant code appears at [src/flask/ctx.py:287-449]."
+    },
+    {
+      "case_id": "view-return-to-response",
+      "passed": false,
+      "failures": [
+        "missing facts: ['make_response']"
+      ],
+      "fact_recall": 0.0,
+      "missing": [
+        "make_response"
+      ],
+      "forbidden": [],
+      "claim_support": null,
+      "claims_checked": 0,
+      "unsupported_claims": [],
+      "file_precision": null,
+      "file_recall": null,
+      "extra_files": [],
+      "missing_files": [],
+      "abstained": null,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "unsupported": 0,
+      "tokens_in": 12591,
+      "tokens_out": 89,
+      "latency_ms": 6.063125001674052,
+      "plan": "general",
+      "rerank": "",
+      "error": null,
+      "answer": "Based on the retrieved context, the relevant code is in 4 location(s).\n- Relevant code appears at [src/flask/ctx.py:29-449].\n- Relevant code appears at [src/flask/app.py:72-1498].\n- Relevant code appears at [src/flask/json/__init__.py:13-170].\n- Relevant code appears at [src/flask/ctx.py:117-193]."
+    },
+    {
+      "case_id": "error-handler-lookup",
+      "passed": false,
+      "failures": [
+        "missing facts: ['_find_error_handler']"
+      ],
+      "fact_recall": 0.0,
+      "missing": [
+        "_find_error_handler"
+      ],
+      "forbidden": [],
+      "claim_support": null,
+      "claims_checked": 0,
+      "unsupported_claims": [],
+      "file_precision": null,
+      "file_recall": null,
+      "extra_files": [],
+      "missing_files": [],
+      "abstained": null,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "unsupported": 0,
+      "tokens_in": 12591,
+      "tokens_out": 92,
+      "latency_ms": 3.51550000050338,
+      "plan": "general",
+      "rerank": "",
+      "error": null,
+      "answer": "Based on the retrieved context, the relevant code is in 4 location(s).\n- Relevant code appears at [src/flask/sansio/app.py:52-964].\n- Relevant code appears at [src/flask/wrappers.py:18-174].\n- Relevant code appears at [src/flask/sansio/app.py:778-882].\n- Relevant code appears at [src/flask/app.py:690-866]."
+    },
+    {
+      "case_id": "blueprint-registration",
+      "passed": false,
+      "failures": [
+        "missing facts: ['BlueprintSetupState', 'register', 'add_url_rule']"
+      ],
+      "fact_recall": 0.0,
+      "missing": [
+        "BlueprintSetupState",
+        "register",
+        "add_url_rule"
+      ],
+      "forbidden": [],
+      "claim_support": null,
+      "claims_checked": 0,
+      "unsupported_claims": [],
+      "file_precision": null,
+      "file_recall": null,
+      "extra_files": [],
+      "missing_files": [],
+      "abstained": null,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "unsupported": 0,
+      "tokens_in": 12591,
+      "tokens_out": 101,
+      "latency_ms": 4.449250001925975,
+      "plan": "general",
+      "rerank": "",
+      "error": null,
+      "answer": "Based on the retrieved context, the relevant code is in 4 location(s).\n- Relevant code appears at [src/flask/sansio/blueprints.py:34-632].\n- Relevant code appears at [src/flask/wrappers.py:18-174].\n- Relevant code appears at [examples/tutorial/flaskr/__init__.py:6-31].\n- Relevant code appears at [src/flask/sansio/blueprints.py:34-116]."
+    },
+    {
+      "case_id": "json-provider",
+      "passed": false,
+      "failures": [
+        "missing facts: ['json_provider_class', 'DefaultJSONProvider']"
+      ],
+      "fact_recall": 0.0,
+      "missing": [
+        "json_provider_class",
+        "DefaultJSONProvider"
+      ],
+      "forbidden": [],
+      "claim_support": null,
+      "claims_checked": 0,
+      "unsupported_claims": [],
+      "file_precision": null,
+      "file_recall": null,
+      "extra_files": [],
+      "missing_files": [],
+      "abstained": null,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "unsupported": 0,
+      "tokens_in": 13087,
+      "tokens_out": 94,
+      "latency_ms": 5.427832998975646,
+      "plan": "general",
+      "rerank": "",
+      "error": null,
+      "answer": "Based on the retrieved context, the relevant code is in 4 location(s).\n- Relevant code appears at [src/flask/json/provider.py:19-215].\n- Relevant code appears at [src/flask/json/tag.py:60-327].\n- Relevant code appears at [src/flask/sessions.py:24-379].\n- Relevant code appears at [src/flask/json/__init__.py:13-170]."
+    },
+    {
+      "case_id": "who-imports-sessions",
+      "passed": false,
+      "failures": [
+        "missing files: ['src/flask/globals.py', 'src/flask/testing.py', 'tests/test_reqctx.py', 'tests/test_session_interface.py']",
+        "extra files named: ['examples/tutorial/flaskr/auth.py']"
+      ],
+      "fact_recall": null,
+      "missing": [],
+      "forbidden": [],
+      "claim_support": null,
+      "claims_checked": 0,
+      "unsupported_claims": [],
+      "file_precision": 0.6666666666666666,
+      "file_recall": 0.3333333333333333,
+      "extra_files": [
+        "examples/tutorial/flaskr/auth.py"
+      ],
+      "missing_files": [
+        "src/flask/globals.py",
+        "src/flask/testing.py",
+        "tests/test_reqctx.py",
+        "tests/test_session_interface.py"
+      ],
+      "abstained": null,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "unsupported": 0,
+      "tokens_in": 12968,
+      "tokens_out": 90,
+      "latency_ms": 4.389249999803724,
+      "plan": "trace_dependency \u2192 src/flask/sessions.py",
+      "rerank": "",
+      "error": null,
+      "answer": "Based on the retrieved context, the relevant code is in 4 location(s).\n- Relevant code appears at [src/flask/ctx.py:29-449].\n- Relevant code appears at [examples/tutorial/flaskr/auth.py:19-116].\n- Relevant code appears at [src/flask/app.py:45-45].\n- Relevant code appears at [src/flask/ctx.py:21-21]."
+    },
+    {
+      "case_id": "what-sessions-imports",
+      "passed": false,
+      "failures": [
+        "missing files: ['src/flask/json/tag.py', 'src/flask/wrappers.py']",
+        "extra files named: ['src/flask/sansio/app.py']"
+      ],
+      "fact_recall": null,
+      "missing": [],
+      "forbidden": [],
+      "claim_support": null,
+      "claims_checked": 0,
+      "unsupported_claims": [],
+      "file_precision": 0.5,
+      "file_recall": 0.3333333333333333,
+      "extra_files": [
+        "src/flask/sansio/app.py"
+      ],
+      "missing_files": [
+        "src/flask/json/tag.py",
+        "src/flask/wrappers.py"
+      ],
+      "abstained": null,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "unsupported": 0,
+      "tokens_in": 12786,
+      "tokens_out": 90,
+      "latency_ms": 4.636625002603978,
+      "plan": "trace_dependency \u2192 src/flask/sessions.py",
+      "rerank": "",
+      "error": null,
+      "answer": "Based on the retrieved context, the relevant code is in 4 location(s).\n- Relevant code appears at [src/flask/sessions.py:24-379].\n- Relevant code appears at [src/flask/sessions.py:1-23].\n- Relevant code appears at [src/flask/app.py:79-160].\n- Relevant code appears at [src/flask/sansio/app.py:59-140]."
+    },
+    {
+      "case_id": "websocket-abstain",
+      "passed": false,
+      "failures": [
+        "answered confidently; the repo does not contain this"
+      ],
+      "fact_recall": null,
+      "missing": [],
+      "forbidden": [],
+      "claim_support": null,
+      "claims_checked": 0,
+      "unsupported_claims": [],
+      "file_precision": null,
+      "file_recall": null,
+      "extra_files": [],
+      "missing_files": [],
+      "abstained": false,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "unsupported": 0,
+      "tokens_in": 12861,
+      "tokens_out": 94,
+      "latency_ms": 4.606250000506407,
+      "plan": "general",
+      "rerank": "",
+      "error": null,
+      "answer": "Based on the retrieved context, the relevant code is in 4 location(s).\n- Relevant code appears at [src/flask/sessions.py:24-379].\n- Relevant code appears at [src/flask/json/provider.py:19-215].\n- Relevant code appears at [src/flask/json/__init__.py:13-170].\n- Relevant code appears at [src/flask/wrappers.py:18-174]."
+    },
+    {
+      "case_id": "coverage-sessions-rate",
+      "passed": false,
+      "failures": [
+        "missing facts: ['97% | 98% | 97.5']"
+      ],
+      "fact_recall": 0.0,
+      "missing": [
+        "97% | 98% | 97.5"
+      ],
+      "forbidden": [],
+      "claim_support": null,
+      "claims_checked": 0,
+      "unsupported_claims": [],
+      "file_precision": null,
+      "file_recall": null,
+      "extra_files": [],
+      "missing_files": [],
+      "abstained": null,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "unsupported": 0,
+      "tokens_in": 12395,
+      "tokens_out": 92,
+      "latency_ms": 4.7493329984718,
+      "plan": "coverage \u2192 src/flask/sessions.py",
+      "rerank": "",
+      "error": null,
+      "answer": "Based on the retrieved context, the relevant code is in 4 location(s).\n- Relevant code appears at [src/flask/sessions.py:24-379].\n- Relevant code appears at [tests/test_session_interface.py:6-25].\n- Relevant code appears at [src/flask/sessions.py:1-23].\n- Relevant code appears at [tests/test_reqctx.py:7-7]."
+    },
+    {
+      "case_id": "coverage-sessions-tests",
+      "passed": false,
+      "failures": [
+        "missing facts: ['test_session_interface', 'test_reqctx']"
+      ],
+      "fact_recall": 0.0,
+      "missing": [
+        "test_session_interface",
+        "test_reqctx"
+      ],
+      "forbidden": [],
+      "claim_support": null,
+      "claims_checked": 0,
+      "unsupported_claims": [],
+      "file_precision": null,
+      "file_recall": null,
+      "extra_files": [],
+      "missing_files": [],
+      "abstained": null,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "unsupported": 0,
+      "tokens_in": 12871,
+      "tokens_out": 92,
+      "latency_ms": 4.932291001750855,
+      "plan": "coverage \u2192 src/flask/sessions.py",
+      "rerank": "",
+      "error": null,
+      "answer": "Based on the retrieved context, the relevant code is in 4 location(s).\n- Relevant code appears at [src/flask/sessions.py:24-379].\n- Relevant code appears at [tests/test_session_interface.py:6-25].\n- Relevant code appears at [src/flask/sessions.py:1-23].\n- Relevant code appears at [tests/test_reqctx.py:7-7]."
+    },
+    {
+      "case_id": "coverage-core-untested",
+      "passed": false,
+      "failures": [
+        "missing facts: ['none | 0 of | no source files | no files | no untested | no, ']"
+      ],
+      "fact_recall": 0.0,
+      "missing": [
+        "none | 0 of | no source files | no files | no untested | no, "
+      ],
+      "forbidden": [],
+      "claim_support": null,
+      "claims_checked": 0,
+      "unsupported_claims": [],
+      "file_precision": null,
+      "file_recall": null,
+      "extra_files": [],
+      "missing_files": [],
+      "abstained": null,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "unsupported": 0,
+      "tokens_in": 12815,
+      "tokens_out": 94,
+      "latency_ms": 5.365624998376006,
+      "plan": "coverage \u2192 src/flask/",
+      "rerank": "",
+      "error": null,
+      "answer": "Based on the retrieved context, the relevant code is in 4 location(s).\n- Relevant code appears at [src/flask/templating.py:24-219].\n- Relevant code appears at [src/flask/debughelpers.py:17-178].\n- Relevant code appears at [src/flask/templating.py:153-162].\n- Relevant code appears at [src/flask/helpers.py:514-554]."
+    },
+    {
+      "case_id": "coverage-lowest",
+      "passed": false,
+      "failures": [
+        "missing facts: ['blueprints']"
+      ],
+      "fact_recall": 0.0,
+      "missing": [
+        "blueprints"
+      ],
+      "forbidden": [],
+      "claim_support": null,
+      "claims_checked": 0,
+      "unsupported_claims": [],
+      "file_precision": null,
+      "file_recall": null,
+      "extra_files": [],
+      "missing_files": [],
+      "abstained": null,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "unsupported": 0,
+      "tokens_in": 12579,
+      "tokens_out": 93,
+      "latency_ms": 5.588042000454152,
+      "plan": "coverage \u2192 src/flask/",
+      "rerank": "",
+      "error": null,
+      "answer": "Based on the retrieved context, the relevant code is in 4 location(s).\n- Relevant code appears at [src/flask/templating.py:24-219].\n- Relevant code appears at [tests/test_config.py:13-250].\n- Relevant code appears at [src/flask/blueprints.py:18-129].\n- Relevant code appears at [src/flask/templating.py:153-162]."
+    }
+  ]
+}

@@ -160,11 +160,25 @@ def _groups(items) -> list[list[str]]:
     return [[g] if isinstance(g, str) else list(g) for g in items or []]
 
 
+_CITATION = re.compile(r"\[[^\]\s]+:\d+(?:-\d+)?\]")
+
+
+def prose(text: str) -> str:
+    """The answer with its `[path:start-end]` citation markers removed.
+
+    A required fact must be *stated*. Matching against the raw text let an answer
+    satisfy "mentions blueprints" with nothing more than a citation to
+    `src/flask/blueprints.py` -- the stand-in model, which only emits citations,
+    passed two coverage cases that way.
+    """
+    return _CITATION.sub(" ", text)
+
+
 def fact_check(text: str, must_mention) -> tuple[float | None, list[str]]:
     groups = _groups(must_mention)
     if not groups:
         return None, []
-    low = text.lower()
+    low = prose(text).lower()
     missing = [" | ".join(g) for g in groups if not any(a.lower() in low for a in g)]
     return (len(groups) - len(missing)) / len(groups), missing
 
@@ -427,6 +441,23 @@ def load(ref: str, runs_dir: Path = RUNS_DIR) -> dict:
     return json.loads(matches[-1].read_text())
 
 
+def sign_test(improved: int, regressed: int) -> float | None:
+    """Exact two-sided sign test on the cases that changed outcome.
+
+    Ties carry no information, so only flips count. With a handful of cases the
+    answer is nearly always "cannot tell": 3 improvements and 0 regressions is
+    p=0.25. That is the point -- a delta table with no sense of how little it can
+    show invites a model swap to be declared a win on three cases.
+    """
+    n = improved + regressed
+    if n == 0:
+        return None
+    from math import comb
+
+    k = min(improved, regressed)
+    return min(1.0, 2 * sum(comb(n, i) for i in range(k + 1)) / 2**n)
+
+
 def diff(before: dict, after: dict) -> dict:
     """Aggregate deltas plus every case whose outcome changed.
 
@@ -440,9 +471,17 @@ def diff(before: dict, after: dict) -> dict:
     bc = {c["case_id"]: c for c in before["cases"]}
     ac = {c["case_id"]: c for c in after["cases"]}
     flipped = []
+    paired = 0
     for case_id in sorted(set(bc) & set(ac)):
+        if bc[case_id].get("error") or ac[case_id].get("error"):
+            continue  # a case that could not run is not a pass or a fail
+        paired += 1
         if bc[case_id]["passed"] != ac[case_id]["passed"]:
             flipped.append({"case_id": case_id, "before": bc[case_id]["passed"],
                             "after": ac[case_id]["passed"],
                             "failures": ac[case_id]["failures"]})
-    return {"metrics": metrics, "flipped": flipped}
+    improved = sum(1 for f in flipped if f["after"])
+    regressed = len(flipped) - improved
+    return {"metrics": metrics, "flipped": flipped, "paired": paired,
+            "improved": improved, "regressed": regressed,
+            "unchanged": paired - len(flipped), "p_sign": sign_test(improved, regressed)}

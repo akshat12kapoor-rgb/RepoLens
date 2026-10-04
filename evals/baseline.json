@@ -1,0 +1,232 @@
+{
+  "answers": {
+    "aggregate": {
+      "abstention": 1.0,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "claim_support": 0.9296296296296297,
+      "claims_checked": 51,
+      "fact_recall": 1.0,
+      "file_precision": 1.0,
+      "file_recall": 1.0,
+      "forbidden_total": 0,
+      "latency_ms": 5.392068285540778,
+      "n_cases": 14,
+      "n_errors": 0,
+      "pass_rate": 1.0,
+      "tokens_in": 12754.285714285714,
+      "unsupported_total": 0
+    },
+    "cases": {
+      "blueprint-registration": {
+        "error": null,
+        "passed": true
+      },
+      "config-from-env": {
+        "error": null,
+        "passed": true
+      },
+      "coverage-core-untested": {
+        "error": null,
+        "passed": true
+      },
+      "coverage-lowest": {
+        "error": null,
+        "passed": true
+      },
+      "coverage-sessions-rate": {
+        "error": null,
+        "passed": true
+      },
+      "coverage-sessions-tests": {
+        "error": null,
+        "passed": true
+      },
+      "error-handler-lookup": {
+        "error": null,
+        "passed": true
+      },
+      "json-provider": {
+        "error": null,
+        "passed": true
+      },
+      "request-context-push-pop": {
+        "error": null,
+        "passed": true
+      },
+      "session-cookie-signing": {
+        "error": null,
+        "passed": true
+      },
+      "view-return-to-response": {
+        "error": null,
+        "passed": true
+      },
+      "websocket-abstain": {
+        "error": null,
+        "passed": true
+      },
+      "what-sessions-imports": {
+        "error": null,
+        "passed": true
+      },
+      "who-imports-sessions": {
+        "error": null,
+        "passed": true
+      }
+    },
+    "model": "gemini/gemini-3.5-flash-lite"
+  },
+  "created": 1791124882,
+  "fixture_ref": "3.0.3",
+  "provider": "model2vec/potion-retrieval-32M",
+  "retrieval": {
+    "aggregate": {
+      "found_at_10": 1.0,
+      "latency_ms": 2.9786840414089966,
+      "mrr": 0.9027777777777778,
+      "noise_at_10": 0.0,
+      "precision_at_10": 0.21398809523809523,
+      "recall_at_10": 1.0,
+      "recall_at_5": 1.0
+    },
+    "cases": {
+      "blueprint-url-rules": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "class-based-view-dispatch": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "cli-dev-server": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "config-from-env": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "error-handler-lookup": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "json-provider-selection": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "request-context-push-pop": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "session-cookie-signing": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "symbol-AppContext": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "symbol-AppGroup": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "symbol-BlueprintSetupState": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "symbol-Config": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "symbol-DebugFilesKeyError": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "symbol-DefaultJSONProvider": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "symbol-DispatchingJinjaLoader": {
+        "mrr": 0.5,
+        "recall_at_10": 1.0
+      },
+      "symbol-EnvironBuilder": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "symbol-JSONTag": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "symbol-NullSession": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "symbol-Scaffold": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "symbol-create_logger": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "symbol-get_debug_flag": {
+        "mrr": 0.3333333333333333,
+        "recall_at_10": 1.0
+      },
+      "symbol-jsonify": {
+        "mrr": 0.3333333333333333,
+        "recall_at_10": 1.0
+      },
+      "template-rendering": {
+        "mrr": 1.0,
+        "recall_at_10": 1.0
+      },
+      "view-return-to-response": {
+        "mrr": 0.5,
+        "recall_at_10": 1.0
+      }
+    }
+  },
+  "routes": {
+    "aggregate": {
+      "n_cases": 30,
+      "pass_rate": 1.0,
+      "set_precision": 1.0,
+      "set_recall": 1.0
+    },
+    "cases": {
+      "importers-src-flask-app": true,
+      "importers-src-flask-cli": true,
+      "importers-src-flask-globals": true,
+      "importers-src-flask-helpers": true,
+      "importers-src-flask-sansio-app": true,
+      "importers-src-flask-sansio-scaffold": true,
+      "importers-src-flask-sessions": true,
+      "importers-src-flask-signals": true,
+      "importers-src-flask-typing": true,
+      "importers-src-flask-wrappers": true,
+      "imports-src-flask-app": true,
+      "imports-src-flask-blueprints": true,
+      "imports-src-flask-cli": true,
+      "imports-src-flask-ctx": true,
+      "imports-src-flask-debughelpers": true,
+      "imports-src-flask-globals": true,
+      "imports-src-flask-sansio-app": true,
+      "imports-src-flask-templating": true,
+      "route-architecture-components": true,
+      "route-architecture-overview": true,
+      "route-cov-file-rate-and-tests": true,
+      "route-cov-is-tested": true,
+      "route-cov-lowest": true,
+      "route-cov-scope-core": true,
+      "route-explain-package": true,
+      "route-general-render": true,
+      "route-general-tested-how": true,
+      "route-locate-ctx": true,
+      "route-trace-blast-radius": true,
+      "route-trace-depends-on": true
+    }
+  }
+}

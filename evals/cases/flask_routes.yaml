@@ -1,0 +1,84 @@
+# Hand-written route cases: planner classification and the coverage route.
+# No model is involved, so these run free and deterministically (CI-safe).
+#
+# Ground truth for the coverage cases is NOT the tool's own output: it is Flask's
+# test suite under coverage.py, read from evals/fixtures/flask-3.0.3-coverage.xml
+# (src/flask/sessions.py 97.5%, blueprints.py 83.9% = the lowest file that
+# declares symbols, 20 such files under src/flask and none at 0%), and grep for
+# which tests import what. The classification cases are labelled by hand and,
+# where a question is genuinely ambiguous, left out rather than forced.
+fixture:
+  repo: flask
+  url: https://github.com/pallets/flask.git
+  ref: "3.0.3"
+  coverage_report: evals/fixtures/flask-3.0.3-coverage.xml
+
+cases:
+  # -- coverage route ---------------------------------------------------------
+  - id: route-cov-scope-core
+    question: "Are any source files under src/flask untested?"
+    route: coverage
+    scope: src/flask
+    expect_text:
+      - "0 of 20 source files under src/flask/ are untested"
+
+  - id: route-cov-file-rate-and-tests
+    question: "How much of src/flask/sessions.py do the tests cover?"
+    route: coverage
+    target: src/flask/sessions.py
+    expect_text:
+      - "97% of lines covered"
+      - "tested by tests/test_reqctx.py"
+      - "tested by tests/test_session_interface.py"
+
+  - id: route-cov-lowest
+    question: "Which source file under src/flask has the lowest line coverage?"
+    route: coverage
+    scope: src/flask
+    expect_text:
+      - "Least covered (measured), lowest line rate first"
+      - "  src/flask/blueprints.py: 84% of lines covered"
+
+  - id: route-cov-is-tested
+    question: "Is src/flask/app.py covered by tests?"
+    route: coverage
+    target: src/flask/app.py
+    expect_text:
+      - "94% of lines covered"
+
+  # -- planner classification -------------------------------------------------
+  - id: route-locate-ctx
+    question: "Where is the request context pushed?"
+    route: locate
+
+  - id: route-architecture-overview
+    question: "Give me an overview of the architecture"
+    route: architecture
+
+  - id: route-architecture-components
+    question: "What are the main components of Flask?"
+    route: architecture
+
+  - id: route-explain-package
+    question: "Explain the flask.json package"
+    route: explain_module
+
+  - id: route-general-render
+    question: "How does Flask render a template?"
+    route: general
+
+  - id: route-general-tested-how
+    question: "How is the config object tested?"
+    route: general
+
+  - id: route-trace-blast-radius
+    question: "What is the blast radius of changing src/flask/globals.py?"
+    route: trace_dependency
+    target: src/flask/globals.py
+    direction: importers
+
+  - id: route-trace-depends-on
+    question: "Which files depend on flask.ctx?"
+    route: trace_dependency
+    target: src/flask/ctx.py
+    direction: importers

@@ -32,8 +32,11 @@ class Intent(str, Enum):
 _COVERAGE = re.compile(
     r"\b(untested|un-tested|test coverage|code coverage|coverage of|not (?:covered|tested)"
     r"|(?:lacks?|missing|without|no) tests?|least tested|well[- ]tested"
-    r"|what tests? (?:cover|exercise|test)|which tests? (?:cover|exercise|test)"
-    r"|tests? (?:that )?(?:cover|exercise))\b"
+    r"|(?:what|which) tests?(?: files?| modules?| cases?| suites?)? "
+    r"(?:cover|exercise|test|import|use)"
+    r"|tests? (?:that )?(?:cover|exercise)"
+    r"|(?:lowest|least|worst|best|highest|most) (?:line |test |code )?coverage|line coverage"
+    r"|how (?:much|well) .{0,60}\b(?:covered|cover)\b)\b"
     # "Is X tested?" asks whether tests exist; "How is X tested?" asks how, which
     # is an ordinary retrieval question over the test code.
     r"|^\s*(?:is|are|does|do)\b[^?]{1,80}\b(?:tested|covered)\b", re.I)
@@ -67,6 +70,8 @@ _IMPORTS = re.compile(
 
 _BACKTICK = re.compile(r"`([^`\n]+)`")
 _PATH = re.compile(r"[\w][\w./-]*\.(?:py|pyi|tsx?|jsx?|go|rs|java)\b")
+# A bare directory path ("under src/flask"): has a slash, no extension.
+_DIRLIKE = re.compile(r"(?<![\w/.-])[\w.-]+(?:/[\w.-]+)+/?(?![\w.-]*\.(?:py|pyi|tsx?|jsx?|go|rs|java)\b)")
 _DOTTED = re.compile(r"\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+\b")
 _AFTER_CUE = re.compile(
     r"\b(?:imports?|imported by|depends? on|dependents? of|dependenc(?:y|ies) of"
@@ -128,7 +133,7 @@ def direction(question: str) -> str:
 def mentions(question: str) -> list[str]:
     """Things the question names that might be a file or module, best first."""
     found: list[str] = []
-    for rx in (_BACKTICK, _PATH, _DOTTED):
+    for rx in (_BACKTICK, _PATH, _DIRLIKE, _DOTTED):
         for m in rx.finditer(question):
             text = (m.group(1) if rx is _BACKTICK else m.group(0)).strip(" .,;:?!'\"")
             if text and text not in found:
@@ -165,16 +170,22 @@ def resolve(store, repo_id: int, mention: str, *, limit: int = 3) -> list[str]:
         if 0 < len(hits) <= limit:
             return hits
 
+    # `a.b.c` is a dotted module; `src/flask` is a directory path, and treating
+    # it as the module "src.flask" resolved it to src/flask/__init__.py.
     dotted = text.replace(".", "/")
-    for tail in (f"{dotted}.py", f"{dotted}/__init__.py", f"{dotted}.ts", f"{dotted}.go",
-                 f"{dotted}.rs", f"{dotted}/index.ts", f"{dotted}/index.js"):
+    for tail in (() if "/" in text else
+                 (f"{dotted}.py", f"{dotted}/__init__.py", f"{dotted}.ts", f"{dotted}.go",
+                  f"{dotted}.rs", f"{dotted}/index.ts", f"{dotted}/index.js")):
         hits = run("SELECT path FROM files WHERE repo_id = ? AND (path = ? OR path LIKE ?) "
                    "ORDER BY length(path) LIMIT ?", tail, f"%/{tail}", 2)
         if len(hits) == 1:
             return hits
 
+    # A bare name is only a guess at a file when it is *just* a name. "src/flask"
+    # has a directory shape; matching its last component to `flask/__init__.py`
+    # sent a package-scoped question to a single file.
     stem = text.rsplit("/", 1)[-1]
-    if re.fullmatch(r"[A-Za-z_]\w*", stem):
+    if "/" not in text and re.fullmatch(r"[A-Za-z_]\w*", stem):
         hits = run(
             "SELECT path FROM files WHERE repo_id = ? AND is_test = 0 AND "
             "(path LIKE ? OR path LIKE ? OR path LIKE ?) LIMIT 3",

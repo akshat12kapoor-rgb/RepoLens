@@ -8,21 +8,21 @@ Full design: [DESIGN.md](DESIGN.md).
 
 ## Status
 
-**M1–M5 built**: indexing (walk, hash, parse, symbol-aware chunking, dual FTS5
-indexes, incremental re-indexing), retrieval (embeddings with a content-addressed
-cache, BM25 + vector search fused with RRF, a deterministic eval suite), analysis
-(import resolution, dependency graph, centrality, cycles, module inference and
-summaries), the answering pipeline (tiered context budgeting, declaration
-skeletons, synthesis and citation validation), a query planner with graph and
-coverage routes, and test coverage (static test links, Cobertura/lcov ingestion,
-risk ranking). The eval expansion (M6) and the API (M7) are not built.
+**M1–M6 built, with caveats**: indexing, retrieval, analysis, the answering
+pipeline, a query planner with graph and coverage routes, test coverage, and an
+eval harness with **68 cases in three suites** and a CI gate that replays recorded
+model replies. The API (M7) is not built.
 
-**What is and is not proven.** A real model (Gemini) has run through `ask`, and
-there is now an answer-quality eval that scores correctness, not just citations
-(see "Answer-quality eval"). The free Gemini tier allows ~20 requests/day per
-model, so the eval suite has been run only partially on any one model, and the
-numbers below say how many cases each rests on. The Anthropic client has still
-never run against the live API.
+**What is and is not proven.**
+
+- A real model has run through `ask`, and the answer eval scores correctness,
+  not just citations. **One model has a complete recording** (14 of 14 cases);
+  the free Gemini tier is ~20 requests/day per model, which is why.
+- The CI workflow is written and its exact commands pass locally from a pristine
+  clone, but **it has never run on GitHub**.
+- Capable models **saturate** the answer suite (14/14), so it detects
+  regressions and shows what a route is worth; it cannot yet rank models.
+- The Anthropic client has still never run against the live API.
 
 **Indexing** — clean clone of Django (3,381 files, 682k LOC, 41,762 symbols):
 
@@ -268,31 +268,102 @@ Replies are cached by a hash of the whole prompt (`evals/cache/`), so a run
 resumes after a rate limit, re-scoring is free, and any change to packing or
 ranking changes the key rather than reusing a stale reply.
 
-The stand-in model scores **0/10** while its citation precision is 1.00 on every
-case — the gap the old metric hid.
+The stand-in model, which only emits citations, scores **0/14** while its
+citation precision is 1.00 on every case — the gap the old metric hid. (Its first
+floor was 2/14: facts were matched against text that included `[path:lines]`
+citations, so citing `blueprints.py` "mentioned" blueprints. Fixed; facts must
+now be stated in prose.)
 
-**Real-model results — partial, and small.** The free Gemini tier is ~20
-requests/day per model, with transient 503s, so no model has run all 10 cases.
-"Ran" is the number of cases that got an answer; failed calls are not counted as
-wrong answers.
+**Real-model results.** One model, one fixture, the whole 14-case suite, both
+arms recorded in full:
 
-| model | planning | ran | pass | notes |
-|---|---|---|---|---|
-| stand-in (`echo`) | off | 10/10 | 0 | citation precision 1.00 throughout |
-| gemini-3.8-flash | off | 5/10 | 4 | miss: *what imports sessions* (file recall 0.83); claim support 1.00 over 51 claims |
-| gemini-3.7-flash | off | 6/10 | 5 | same miss (file recall 0.67); claim support 1.00 over 44 claims |
-| gemini-3.6-flash | off → **rules** | 3/3 | 1 → **3** | the two import-graph questions; file recall 0.17 → 1.00, +55 tokens |
+| model | planning | ran | pass | fact recall | claim support |
+|---|---|---|---|---|---|
+| stand-in (`echo`) | rules | 14/14 | 0 | 0.00 | — |
+| gemini-3.5-flash-lite | off | 14/14 | 8 | 0.64 | 0.91 (43 claims) |
+| gemini-3.5-flash-lite | **rules** | 14/14 | **14** | 1.00 | 0.93 (51 claims) |
 
-What this supports: every model that ran got the fact questions right, no
-citation was unsupported, and *without* the graph route the model misses importers
-and cannot list a file's own imports, while *with* it both are exact. What it
-does not: the fact questions rest on 3–6 cases per model, the planning result on
-two questions, abstention on one; the cases were written by the author of the
-system, and one (*view-return-to-response*) was loosened after seeing both models
-fail it the same way — I judged it over-specific (it required naming the caller
-of `make_response`), and the change is recorded in the YAML, but it is a
-post-hoc edit. There is no coverage-question case in the suite yet: the coverage
-route has deterministic tests and one real-model smoke test, not a graded eval.
+`eval answers-compare` on the two arms: **6 improved, 0 regressed, 8 unchanged,
+sign test p = 0.03.** The six are the two import-graph questions and the four
+coverage questions. Read that carefully: the eight "unchanged" are unrouted
+questions whose prompt is byte-identical in both arms, so they are not
+independent evidence of a tie; and the coverage questions can only be answered
+from the coverage table, so with planning off they fail *by construction* —
+that shows the route is necessary, not that it is a better retriever. The
+import-graph pair is the cleaner comparison (file recall 0.00 → 1.00).
+
+Where the suite does and does not bite:
+
+- It caught real defects in RepoLens before any of these numbers (next section).
+- Earlier runs on `gemini-3.8-flash`, `3.7` and `3.6` were measured against an
+  older index and are **not reproducible** — the parser and summary-cache fixes
+  below changed the prompts, which is the replay cache refusing to serve a stale
+  reply, as designed. They were retired rather than kept as if current.
+- Two cases were **loosened after I saw a model fail them** (*view-return-to-
+  response*, *error-handler-lookup*): each required naming the *caller* of the
+  function the question asks about, and the failing answers were correct. The
+  reasoning is in the YAML, but both are post-hoc edits, and the suite was
+  written by the author of the system.
+- Claim support is the discriminating metric between models: `3.5-flash` scored
+  0.90 against ~1.0 for the others because it pins claims to the wrong line
+  (`t.TYPE_CHECKING` cited at line 18 when it is on line 17) — right region,
+  sloppy claim.
+
+## Eval suites and the CI gate
+
+| suite | cases | needs a model | what it checks |
+|---|---|---|---|
+| retrieval | 24 | no | ranked files: 10 hand-written questions + 14 generated "where is `X` defined?" |
+| routes | 30 | no | planner intent, target and scope; exact importer/import sets; coverage facts |
+| answers | 14 | replayed | correctness of answers, from recorded replies |
+
+```bash
+repolens eval prepare --provider static     # clone the pinned fixture, index, analyse, embed
+repolens eval generate --repo .eval-fixtures/flask   # regenerate ast-derived cases
+repolens eval routes --repo .eval-fixtures/flask     # route suite, free
+repolens eval gate --provider static                 # compare to evals/baseline.json
+repolens eval gate --update-baseline ...             # raise the bar (a reviewed diff)
+```
+
+The generated cases take their ground truth from Python's `ast` and a separate
+import resolver, **not** from the RepoLens index, so a disagreement is a finding
+rather than the tool grading itself. `evals/gate.yaml` holds the tolerances.
+
+The gate has three outcomes, kept apart on purpose: **0** ok, **1** regression
+(a case that passed in the baseline fails now — even when the average improves —
+or a metric fell past tolerance, or any unsupported citation appears), and **2**
+stale (a recorded reply no longer matches the prompt, the fixture is on the wrong
+ref, the embedding model differs): re-record, do not read it as a code failure.
+Improvements are reported but never gate. Verified by hand: a clean run exits 0,
+an injected route regression exits 1, a changed budget exits 2, and a pristine
+clone reproduces the baseline exactly. The embedding provider must be named
+(`static`), never `auto`, so a missing model fails loudly instead of silently
+swapping in the hashing stub.
+
+**What the larger suite found in RepoLens itself** (all fixed, all with tests,
+except the last):
+
+1. **The parser dropped lazy imports.** It stopped descending at depth 3, so an
+   import inside a method (the usual cycle-breaking idiom) was never recorded.
+   Flask's `app.py → debughelpers` was missing from the graph; so was a
+   tutorial `auth.py` link. Found because the independent `ast` resolver
+   disagreed on 8 of 18 graph cases. Not yet checked: whether lazy edges
+   should count towards import *cycles* on other repos (Flask's two cycles are
+   unchanged).
+2. **The module-summary cache key covered file contents only.** The summary also
+   depends on member centrality ranking and fan-in/out, so after fix 1 a working
+   index reused a stale summary and a fresh checkout produced a different
+   prompt. Same class of bug as the embedding-cache invariant in Development.
+   Found when the CI rehearsal came back "stale".
+3. **Planner gaps:** `src/flask` was resolved to the *file* `flask/__init__.py`
+   (twice: as a bare name and as a dotted module), silently dropping the scope;
+   "lowest line coverage" and "which test files exercise …" were not recognised
+   as coverage questions; "lowest coverage" had no list to answer from.
+4. **Not fixed — a retrieval trade-off.** On identifier lookups lexical-only
+   beats hybrid (MRR 0.94 vs 0.87); on natural questions hybrid beats
+   lexical-only (0.95 vs 0.90). Neither wins both, which argues for routing by
+   query shape. It rests on 24 cases and I tuned nothing, so it is recorded here,
+   not shipped.
 
 ## Evaluation
 
@@ -324,13 +395,18 @@ Adding a language is one file in `repolens/langs/` plus a line in
 .venv/bin/python -m pytest
 ```
 
-260 tests. The ones that matter most are the invariants that fail silently:
+296 tests. The ones that matter most are the invariants that fail silently:
 
 - `test_chunk_text_is_the_exact_source_span` — the citation guarantee.
 - `test_index.py` — incrementality, and that deletes and edits fully purge the
   full-text indexes rather than leaving stale rows that still answer queries.
 - `test_a_stale_schema_rebuilds_the_index_instead_of_crashing` — an old index
   must never be half-used; it caused a "no column" crash deep in `analyze`.
+- `test_the_summary_key_changes_when_the_member_ranking_changes` — the module
+  summary cache key must cover every input of the summary, not just file
+  contents, or a graph change reuses a stale one.
+- `test_a_fact_cannot_be_satisfied_by_a_citation_path_alone` — an eval that can
+  be passed by citing a file name measures nothing.
 - `test_every_foreign_key_column_is_indexed` — a structural check for a failure
   that only shows up at scale (see DESIGN.md §13).
 - `test_embed_input_matches_the_cache_key_inputs` — if the embedding input and

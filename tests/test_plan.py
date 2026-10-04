@@ -30,7 +30,11 @@ LABELLED = [
     ("What is the test coverage of the parser?", Intent.COVERAGE),
     ("Is flask.sessions tested?", Intent.COVERAGE),
     ("What tests cover config.py?", Intent.COVERAGE),
+    ("Which test files exercise src/flask/sessions.py directly?", Intent.COVERAGE),
+    ("What test modules import the parser?", Intent.COVERAGE),
     ("Are the CLI commands covered by tests?", Intent.COVERAGE),
+    ("Which source file under src/flask has the lowest line coverage?", Intent.COVERAGE),
+    ("How much of src/flask/sessions.py do the tests cover?", Intent.COVERAGE),
     ("Give me an overview of the architecture", Intent.ARCHITECTURE),
     ("How is the codebase organised?", Intent.ARCHITECTURE),
     ("Explain the indexer module", Intent.EXPLAIN_MODULE),
@@ -357,3 +361,39 @@ def test_ask_with_rerank_reports_it(repo, store, graph_repo):
     answer = ask(store, graph_repo, str(repo.root), "how does sign work",
                  model=Recorder('[{"id":1,"grade":3}]'), rerank=True)
     assert answer.rerank.startswith("rerank")
+
+
+def test_a_bare_directory_path_scopes_a_coverage_question(repo, store, graph_repo):
+    """"under src/flask" has a slash and no extension, so it is neither a file
+    path nor a dotted module; without this the scope was silently dropped and a
+    question about one package was answered for the whole repository."""
+    from repolens.core.analyze.pipeline import analyze_repo
+
+    analyze_repo(store, graph_repo, repo.root)
+    plan = P.plan(store, graph_repo, "Are any source files under pkg/other untested?")
+    assert plan.intent == Intent.COVERAGE and plan.scope == "pkg/other"
+
+
+def test_directory_paths_are_mentions_but_file_paths_are_not_double_counted():
+    assert P.mentions("Which files under src/flask are untested?")[0] == "src/flask"
+    got = P.mentions("Is src/flask/sessions.py tested?")
+    assert got[0] == "src/flask/sessions.py" and "src/flask" not in got
+
+
+def test_a_directory_shaped_mention_is_not_guessed_to_be_a_file(store, graph_repo):
+    """`pkg/other` ends in a name that matches no file stem, but `src/flask` ended
+    in `flask`, which matched flask/__init__.py and sent a package question to one
+    file. A mention with a slash and no extension is a directory, not a stem."""
+    assert P.resolve(store, graph_repo, "pkg/other") == []
+    assert P.resolve(store, graph_repo, "sessions") == ["pkg/sessions.py"], "bare names still resolve"
+
+
+def test_a_directory_named_like_its_package_resolves_as_a_directory(repo, store, index):
+    """The Flask shape: `src/flask/__init__.py` exists, and "src/flask" must
+    scope a question to the directory rather than resolve to that one file."""
+    repo.write("src/flask/__init__.py", "from .app import App\n")
+    repo.write("src/flask/app.py", "class App:\n    pass\n")
+    index()
+    rid = store.upsert_repo(str(repo.root))
+    assert P.resolve(store, rid, "src/flask") == []
+    assert P.resolve_dir(store, rid, "src/flask") == "src/flask"
