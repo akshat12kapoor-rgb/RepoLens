@@ -304,39 +304,94 @@ def cmd_eval_run(args) -> int:
 
 
 def cmd_eval_answers(args) -> int:
-    from repolens.evals import runner
+    from repolens.evals import answers as A
 
     provider = None
     try:
         provider = get_provider(args.provider)
     except Exception:
         pass
-    model = get_model(args.model)
-    scores, agg, meta = runner.run_ask(
-        Path(args.cases), Path(args.repo), tag=args.tag,
-        provider=provider, model=model,
-    )
-    if meta["warning"]:
-        console.print(f"[yellow]warning:[/] {meta['warning']}")
-    if model.model_id.startswith("echo"):
-        console.print(
-            "[yellow]deterministic stand-in model[/] — citation precision here "
-            "measures the validation plumbing, not model behaviour."
-        )
 
-    table = Table("case", "cite prec", "cite recall", "ctx prec", "unsupported",
-                  "tokens in", box=None, pad_edge=False)
-    for sc in scores:
-        table.add_row(sc.case_id, f"{sc.citation_precision:.2f}",
-                      f"{sc.citation_recall:.2f}", f"{sc.context_precision:.2f}",
-                      str(sc.unsupported), f"{sc.tokens_in:,}")
-    console.print(table)
-    console.print(
-        f"\n[bold]mean[/] citation precision {agg['citation_precision']:.3f} · "
-        f"citation recall {agg['citation_recall']:.3f} · "
-        f"context precision {agg['context_precision']:.3f} · "
-        f"{agg['unsupported_total']:.0f} unsupported across {len(scores)} cases"
+    if args.replay:
+        model = A.CachingModel.replay(Path(args.cache_dir), args.model_id)
+        console.print(f"[dim]replaying recorded replies for {model.model_id}[/]")
+    else:
+        inner = get_model(args.model)
+        model = inner if args.no_cache else A.CachingModel(inner, Path(args.cache_dir))
+        if inner.model_id.startswith("echo"):
+            console.print(
+                "[yellow]deterministic stand-in model[/] — this is the floor a real "
+                "model has to beat, not a measurement of one."
+            )
+
+    result = A.run(
+        Path(args.cases), Path(args.repo), tag=args.tag, model=model, provider=provider,
+        plan_mode=args.plan, rerank=args.rerank,
+        budget=Budget(total=args.budget) if args.budget else None,
+        hits=args.hits, only=args.only,
     )
+    if result.meta["warning"]:
+        console.print(f"[yellow]warning:[/] {result.meta['warning']}")
+
+    table = Table("case", "pass", "facts", "claims", "files", "cite", "tokens in",
+                  box=None, pad_edge=False)
+
+    def pct(v):
+        return "-" if v is None else f"{v:.2f}"
+
+    for sc in result.scores:
+        mark = "[green]ok[/]" if sc.passed else "[red]FAIL[/]"
+        table.add_row(sc.case_id, mark, pct(sc.fact_recall), pct(sc.claim_support),
+                      pct(sc.file_recall), f"{sc.citation_precision:.2f}",
+                      f"{sc.tokens_in:,}")
+    console.print(table)
+    for sc in result.scores:
+        for failure in sc.failures:
+            console.print(f"  [red]{sc.case_id}[/] {failure}", markup=True, highlight=False)
+
+    a = result.aggregate
+    ran = a["n_cases"] - a["n_errors"]
+    console.print(
+        f"\n[bold]{round(a['pass_rate'] * ran)}/{ran} pass[/]"
+        + (f" [yellow]({a['n_errors']} of {a['n_cases']} cases could not run — "
+           f"not counted either way)[/]" if a["n_errors"] else f" ({a['n_cases']} cases)")
+        + " · "
+        f"fact recall {pct(a.get('fact_recall'))} · "
+        f"claim support {pct(a.get('claim_support'))} "
+        f"[dim]({a.get('claims_checked', 0)} claims)[/] · "
+        f"{a.get('unsupported_total', 0):.0f} unsupported citations"
+    )
+    if result.meta.get("model_calls") is not None:
+        console.print(f"[dim]{result.meta['model_calls']} model call(s), "
+                      f"{result.meta['cache_hits']} replayed from cache[/]")
+    if not args.no_save:
+        console.print(f"[dim]saved {A.save(result)}[/]")
+    return 0 if a["n_errors"] == 0 else 2
+
+
+def cmd_eval_answers_compare(args) -> int:
+    from repolens.evals import answers as A
+
+    before, after = A.load(args.before), A.load(args.after)
+    d = A.diff(before, after)
+    console.print(f"[bold]{args.before} -> {args.after}[/]")
+    table = Table("metric", "before", "after", "delta", box=None, pad_edge=False)
+    for name, v in d["metrics"].items():
+        if v["delta"] is None:
+            continue
+        arrow = "[green]+[/]" if v["delta"] > 1e-9 else ("[red]-[/]" if v["delta"] < -1e-9 else " ")
+        table.add_row(name, f"{v['before']:.3f}", f"{v['after']:.3f}",
+                      f"{arrow}{abs(v['delta']):.3f}")
+    console.print(table)
+    if d["flipped"]:
+        console.print("[bold]cases that changed outcome[/]")
+        for f in d["flipped"]:
+            colour, word = ("green", "now passes") if f["after"] else ("red", "now fails")
+            console.print(f"  [{colour}]{word}[/] {f['case_id']}")
+            for failure in f["failures"]:
+                console.print(f"      {failure}", highlight=False, markup=False)
+    else:
+        console.print("[dim]no case changed outcome[/]")
     return 0
 
 
@@ -363,6 +418,73 @@ def cmd_eval_compare(args) -> int:
             )
     else:
         console.print("[dim]no case changed[/]")
+    return 0
+
+
+def cmd_coverage(args) -> int:
+    from repolens.core.analyze import coverage as CV
+
+    store, repo_id, root = _open(args.path)
+    if not store.counts(repo_id)["files"]:
+        console.print("[yellow]nothing indexed yet — run `repolens index`[/]")
+        return 1
+
+    report = Path(args.report) if args.report else None
+    if args.run:
+        console.print("[yellow]running this repository's test suite under coverage.py "
+                      "— this executes its code[/]")
+        try:
+            with console.status("[bold blue]running tests"):
+                report = CV.run_tests(root)
+        except (RuntimeError, OSError) as exc:
+            console.print(f"[red]{exc}[/]")
+            return 1
+        console.print(f"[green]wrote[/] {report}")
+
+    # Static links need the import graph; analyse first if that never ran.
+    result = _run_analyze(store, repo_id, root, "heuristic")
+    if report is not None:
+        try:
+            console.print(f"[green]ingested[/] {CV.ingest(store, repo_id, root, report).line()}")
+        except (ValueError, OSError) as exc:
+            console.print(f"[red]could not read {report}:[/] {exc}")
+            return 1
+    elif result.dynamic is not None:
+        console.print(f"[green]found a report[/] {result.dynamic.line()}")
+    else:
+        console.print("[dim]no coverage report found — static links only "
+                      "(pass --report, or --run to generate one)[/]")
+
+    rows = CV.risk_report(store, repo_id, prefix=args.prefix, limit=None)
+    untested, partial = CV.split(rows)
+    console.print(f"\nstatic: {result.coverage.line()}")
+    dynamic = CV.has_dynamic(store, repo_id)
+    console.print(f"[bold]{len(untested)} of {len(rows)}[/] source files"
+                  + (f" under {args.prefix}" if args.prefix else "") + " untested"
+                  + (" [dim](0% of lines; or no report row and no test link)[/]"
+                     if dynamic else " [dim](no test imports them)[/]"))
+    agree = CV.agreement(store, repo_id)
+    if agree:
+        console.print(f"[dim]static vs measured: {agree.line()}[/]")
+
+    def table_of(items):
+        table = Table(box=None, pad_edge=False)
+        table.add_column("file", overflow="fold")
+        table.add_column("module")
+        table.add_column("rank")
+        table.add_column("in")
+        table.add_column("status", overflow="fold")
+        for r in items:
+            table.add_row(r.path, r.module or "-", f"{r.pagerank:.5f}", str(r.fan_in), r.status)
+        return table
+
+    if untested:
+        console.print("\n[bold]untested[/] [dim](most central first)[/]")
+        console.print(table_of(untested[: args.limit]))
+    if partial:
+        console.print("\n[bold]partially covered[/] [dim](centrality x uncovered share)[/]")
+        console.print(table_of(partial[: min(args.limit, 8)]))
+    store.close()
     return 0
 
 
@@ -540,6 +662,15 @@ def build_parser() -> argparse.ArgumentParser:
     i.add_argument("--summarizer", default="auto")
     i.set_defaults(func=cmd_index)
 
+    cv = sub.add_parser("coverage", help="what is untested, ranked by how central it is")
+    cv.add_argument("path", nargs="?", default=".")
+    cv.add_argument("--report", metavar="FILE", help="Cobertura XML or lcov report")
+    cv.add_argument("--run", action="store_true",
+                    help="run the repo's tests under coverage.py (executes its code)")
+    cv.add_argument("--prefix", help="limit to a directory")
+    cv.add_argument("--limit", type=int, default=15)
+    cv.set_defaults(func=cmd_coverage)
+
     mp = sub.add_parser("map", help="module map, centrality and coupling")
     mp.add_argument("path", nargs="?", default=".")
     mp.add_argument("--limit", type=int, default=20)
@@ -598,13 +729,30 @@ def build_parser() -> argparse.ArgumentParser:
     er.add_argument("--per-case", metavar="MODE", help="print per-case detail for MODE")
     er.set_defaults(func=cmd_eval_run)
 
-    ea = ev_sub.add_parser("answers", help="score the full ask pipeline")
-    ea.add_argument("--cases", default="evals/cases/flask.yaml")
+    ea = ev_sub.add_parser("answers", help="score answer correctness (not just citations)")
+    ea.add_argument("--cases", default="evals/cases/flask_answers.yaml")
     ea.add_argument("--repo", required=True)
     ea.add_argument("--tag", default="answers")
-    ea.add_argument("--model", default="auto")
+    ea.add_argument("--model", default="auto", help="auto | anthropic | gemini | echo")
     ea.add_argument("--provider", default="auto")
+    ea.add_argument("--plan", default="off", choices=["off", "rules", "llm"])
+    ea.add_argument("--rerank", action="store_true")
+    ea.add_argument("--budget", type=int, default=None, help="context tokens (default: model window)")
+    ea.add_argument("--hits", type=int, default=30)
+    ea.add_argument("--only", nargs="+", metavar="CASE", help="run just these case ids")
+    ea.add_argument("--cache-dir", default="evals/cache",
+                    help="replies are recorded here, keyed by the full prompt")
+    ea.add_argument("--no-cache", action="store_true", help="always call the model")
+    ea.add_argument("--replay", action="store_true",
+                    help="no model calls: score from recorded replies only (CI-safe)")
+    ea.add_argument("--model-id", default=None, help="with --replay: which recorded model")
+    ea.add_argument("--no-save", action="store_true")
     ea.set_defaults(func=cmd_eval_answers)
+
+    eac = ev_sub.add_parser("answers-compare", help="diff two answer runs")
+    eac.add_argument("before")
+    eac.add_argument("after")
+    eac.set_defaults(func=cmd_eval_answers_compare)
 
     ec = ev_sub.add_parser("compare", help="diff two runs")
     ec.add_argument("before")

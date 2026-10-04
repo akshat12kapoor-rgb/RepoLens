@@ -28,6 +28,9 @@ LABELLED = [
     ("What is the blast radius of changing utils.py?", Intent.TRACE_DEPENDENCY),
     ("Which modules are untested?", Intent.COVERAGE),
     ("What is the test coverage of the parser?", Intent.COVERAGE),
+    ("Is flask.sessions tested?", Intent.COVERAGE),
+    ("What tests cover config.py?", Intent.COVERAGE),
+    ("Are the CLI commands covered by tests?", Intent.COVERAGE),
     ("Give me an overview of the architecture", Intent.ARCHITECTURE),
     ("How is the codebase organised?", Intent.ARCHITECTURE),
     ("Explain the indexer module", Intent.EXPLAIN_MODULE),
@@ -121,9 +124,27 @@ def test_an_unresolvable_trace_falls_back_and_says_so(store, graph_repo):
     assert plan.targets == [] and "no indexed file matched" in plan.note
 
 
-def test_coverage_is_flagged_unbuilt_rather_than_faked(store, graph_repo):
+def test_coverage_without_analysis_says_to_run_it(store, graph_repo):
+    """graph_repo is indexed and import-resolved but never `--analyze`d."""
     plan = P.plan(store, graph_repo, "Which modules are untested?")
-    assert plan.intent == Intent.COVERAGE and "not built" in plan.note
+    assert plan.intent == Intent.COVERAGE and "no coverage data" in plan.note
+
+
+def test_coverage_with_data_has_no_degradation_note(repo, store, graph_repo):
+    from repolens.core.analyze.pipeline import analyze_repo
+
+    analyze_repo(store, graph_repo, repo.root)
+    plan = P.plan(store, graph_repo, "Which modules are untested?")
+    assert plan.note is None and plan.targets == [] and plan.scope is None
+
+
+def test_coverage_questions_can_be_scoped_to_a_file_or_a_directory(repo, store, graph_repo):
+    from repolens.core.analyze.pipeline import analyze_repo
+
+    analyze_repo(store, graph_repo, repo.root)
+    assert P.plan(store, graph_repo, "Is pkg/sessions.py tested?").targets == ["pkg/sessions.py"]
+    scoped = P.plan(store, graph_repo, "What is the test coverage of the other package?")
+    assert scoped.scope == "pkg/other"
 
 
 # -- the trace route is exact -------------------------------------------------
@@ -215,10 +236,10 @@ def test_plan_off_leaves_ask_unchanged(repo, store, graph_repo):
     assert "dependency graph" not in model.prompts[0] and answer.plan == ""
 
 
-def test_coverage_questions_surface_the_degradation(repo, store, graph_repo):
+def test_coverage_without_analysis_surfaces_the_note(repo, store, graph_repo):
     answer = ask(store, graph_repo, str(repo.root), "Which modules are untested?",
                  model=EchoModel(), plan_mode="rules")
-    assert answer.degraded and "not built" in answer.degraded
+    assert answer.degraded and "no coverage data" in answer.degraded
 
 
 def test_architecture_route_includes_every_module_summary(repo, store, graph_repo):

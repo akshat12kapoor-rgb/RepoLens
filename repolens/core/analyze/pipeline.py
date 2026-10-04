@@ -7,10 +7,12 @@ the summaries are cached, because they are the one expensive step.
 from __future__ import annotations
 
 import time
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from repolens.core.analyze import coverage as CV
 from repolens.core.analyze import graph as G
 from repolens.core.analyze import modules as M
 from repolens.core.analyze.imports import ResolutionStats, resolve_repo
@@ -24,6 +26,8 @@ class AnalysisResult:
     resolution: ResolutionStats
     metrics: G.GraphMetrics
     inference: M.Inference
+    coverage: CV.StaticStats | None = None
+    dynamic: CV.DynamicStats | None = None
     summarized: int = 0
     reused: int = 0
     elapsed_s: float = 0.0
@@ -34,7 +38,8 @@ class AnalysisResult:
             f"{len(self.inference.modules)} modules · "
             f"{len(self.inference.cross_cutting)} cross-cutting clusters · "
             f"{len(self.metrics.cycles)} import cycles · "
-            f"{self.summarized} summarised ({self.reused} cached) · "
+            + (f"{self.coverage.line()} · " if self.coverage else "")
+            + f"{self.summarized} summarised ({self.reused} cached) · "
             f"{self.elapsed_s:.2f}s"
         )
 
@@ -82,10 +87,23 @@ def analyze_repo(
             summarized += 1
 
     M.persist(store, repo_id, inference.modules)
+
+    step("linking tests to code")
+    static = CV.compute_static(store, repo_id)
+    dynamic = None
+    report = CV.find_report(root)  # a report lying around is free signal
+    if report is not None:
+        try:
+            dynamic = CV.ingest(store, repo_id, root, report)
+        except (ValueError, OSError, ET.ParseError):
+            dynamic = None  # a malformed report must not fail the analysis
+
     return AnalysisResult(
         resolution=resolution,
         metrics=metrics,
         inference=inference,
+        coverage=static,
+        dynamic=dynamic,
         summarized=summarized,
         reused=reused,
         elapsed_s=time.perf_counter() - started,

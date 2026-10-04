@@ -16,6 +16,7 @@ SKELETON = "skeleton"
 BODY = "body"
 HEADER = "header"
 GRAPH = "graph"
+COVERAGE = "coverage"
 
 
 @dataclass
@@ -41,6 +42,8 @@ class EvidenceItem:
             return "### repository card"
         if self.kind == MODULE:
             return f"### module: {self.label}"
+        if self.kind == COVERAGE:
+            return f"### test coverage: {self.label}"
         if self.kind == GRAPH:
             return f"### dependency graph: {self.label}"
         suffix = {SKELETON: " (declarations only, bodies elided)",

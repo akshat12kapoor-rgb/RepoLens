@@ -31,7 +31,12 @@ class Intent(str, Enum):
 # Order matters: the first match wins, most specific shape first.
 _COVERAGE = re.compile(
     r"\b(untested|un-tested|test coverage|code coverage|coverage of|not (?:covered|tested)"
-    r"|(?:lacks?|missing|without|no) tests?|least tested|well[- ]tested)\b", re.I)
+    r"|(?:lacks?|missing|without|no) tests?|least tested|well[- ]tested"
+    r"|what tests? (?:cover|exercise|test)|which tests? (?:cover|exercise|test)"
+    r"|tests? (?:that )?(?:cover|exercise))\b"
+    # "Is X tested?" asks whether tests exist; "How is X tested?" asks how, which
+    # is an ordinary retrieval question over the test code.
+    r"|^\s*(?:is|are|does|do)\b[^?]{1,80}\b(?:tested|covered)\b", re.I)
 
 _TRACE = re.compile(
     r"\b(imported by|who imports|what imports|which (?:files|modules) import"
@@ -79,6 +84,7 @@ class Plan:
     intent: Intent = Intent.GENERAL
     targets: list[str] = field(default_factory=list)  # repo-relative file paths
     mention: str | None = None  # what the question named, resolved or not
+    scope: str | None = None  # a directory prefix a coverage question is limited to
     direction: str = "both"  # importers | imports | both
     expand_graph: bool = False
     note: str | None = None  # why the plan fell back, when it did
@@ -87,6 +93,8 @@ class Plan:
         bits = [self.intent.value]
         if self.targets:
             bits.append("→ " + ", ".join(self.targets[:3]))
+        elif self.scope:
+            bits.append(f"→ {self.scope}/")
         elif self.mention:
             bits.append(f"(unresolved: {self.mention})")
         if self.note:
@@ -176,6 +184,27 @@ def resolve(store, repo_id: int, mention: str, *, limit: int = 3) -> list[str]:
     return []
 
 
+def resolve_dir(store, repo_id: int, mention: str) -> str | None:
+    """A directory the mention names, if exactly one does.
+
+    Matches the full path or its last component ("retrieve" -> src/x/retrieve).
+    Several directories sharing a name is ambiguous, and a coverage question
+    scoped to the wrong one would still read as authoritative.
+    """
+    want = mention.strip().strip("/").lower()
+    if not want or not re.fullmatch(r"[\w./-]+", want):
+        return None
+    dirs: set[str] = set()
+    for row in store.conn.execute("SELECT path FROM files WHERE repo_id = ?", (repo_id,)):
+        parts = row[0].split("/")[:-1]
+        for i in range(1, len(parts) + 1):
+            dirs.add("/".join(parts[:i]))
+    hits = sorted(d for d in dirs if d.lower() == want or d.lower().rsplit("/", 1)[-1] == want)
+    exact = [d for d in hits if d.lower() == want]
+    pool = exact or hits
+    return pool[0] if len(pool) == 1 else None
+
+
 def plan(store, repo_id: int, question: str, *, intent: Intent | None = None) -> Plan:
     intent = intent or classify(question)
     # `locate` could reasonably expand one hop (DESIGN 6.1), but that measured
@@ -184,9 +213,20 @@ def plan(store, repo_id: int, question: str, *, intent: Intent | None = None) ->
     p = Plan(intent=intent)
 
     if intent == Intent.COVERAGE:
-        # Coverage is answered from SQL over test edges, which is M5. Until
-        # then say so rather than approximate it with similarity search.
-        p.note = "coverage analysis is not built yet; answering from retrieval"
+        from repolens.core.analyze import coverage as CV
+
+        if not CV.has_data(store, repo_id):
+            p.note = "no coverage data yet; run `repolens index --analyze` first"
+            return p
+        for cand in mentions(question):
+            resolved = resolve(store, repo_id, cand)
+            if resolved:
+                p.targets, p.mention = resolved, cand
+                break
+            scope = resolve_dir(store, repo_id, cand)
+            if scope:
+                p.scope, p.mention = scope, cand
+                break
         return p
 
     if intent in (Intent.TRACE_DEPENDENCY, Intent.EXPLAIN_MODULE):

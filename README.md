@@ -8,20 +8,21 @@ Full design: [DESIGN.md](DESIGN.md).
 
 ## Status
 
-**M1–M3 complete, M4 partly**: indexing (walk, hash, parse, symbol-aware
-chunking, dual FTS5 indexes, incremental re-indexing), retrieval (embeddings
-with a content-addressed cache, BM25 + vector search fused with RRF, a
-deterministic eval suite), analysis (import resolution, dependency graph,
-centrality, cycles, module inference and summaries), and the answering pipeline
-(tiered context budgeting, declaration skeletons, synthesis and citation
-validation).
+**M1–M5 built**: indexing (walk, hash, parse, symbol-aware chunking, dual FTS5
+indexes, incremental re-indexing), retrieval (embeddings with a content-addressed
+cache, BM25 + vector search fused with RRF, a deterministic eval suite), analysis
+(import resolution, dependency graph, centrality, cycles, module inference and
+summaries), the answering pipeline (tiered context budgeting, declaration
+skeletons, synthesis and citation validation), a query planner with graph and
+coverage routes, and test coverage (static test links, Cobertura/lcov ingestion,
+risk ranking). The eval expansion (M6) and the API (M7) are not built.
 
-The answering pipeline is complete and tested, and **a real language model has
-now run through it** (Gemini, on RepoLens's own source — one question, checked by
-hand against the code; see "Answering"). It has not yet been measured on a
-suite: there are no answer-quality evals, so the numbers below that involve a
-model describe the plumbing, not answer quality. The M4 planner and rerank are built (see "Planning and rerank"); their answer-quality effect is not yet measured. Test coverage (M5), the eval expansion (M6) and
-the API (M7) are not built.
+**What is and is not proven.** A real model (Gemini) has run through `ask`, and
+there is now an answer-quality eval that scores correctness, not just citations
+(see "Answer-quality eval"). The free Gemini tier allows ~20 requests/day per
+model, so the eval suite has been run only partially on any one model, and the
+numbers below say how many cases each rests on. The Anthropic client has still
+never run against the live API.
 
 **Indexing** — clean clone of Django (3,381 files, 682k LOC, 41,762 symbols):
 
@@ -162,7 +163,7 @@ a model classifier for questions the regexes leave as `general`; `off` disables)
 | `trace_dependency` ("what imports X?") | answered from the resolved import graph: exact importer / dependency list, with each import statement quoted as a citable span |
 | `architecture` | every module summary plus the most central files |
 | `explain_module` | the module summary plus its most central members |
-| `coverage` | **not built** (M5) — says so and falls back to retrieval |
+| `coverage` ("what is untested?", "is X tested?") | answered from the coverage table: untested files by centrality, partially-covered files separately, a per-module rollup, and for a named file the tests that reach it, with the import quoted |
 | everything else | ordinary hybrid search |
 
 A target that cannot be resolved to exactly one indexed file (an ambiguous
@@ -185,6 +186,55 @@ cases; the others are labelled `locate` for questions that do not start with
 "where", which the planner leaves as `general` — the safe default, but a
 reminder the labels are loose. No answer-quality eval exists for the routes.
 
+## Coverage
+
+```bash
+repolens coverage /path/to/repo                    # static links (and any report found)
+repolens coverage /path/to/repo --report coverage.xml   # Cobertura XML or lcov
+repolens coverage /path/to/repo --run              # run its tests under coverage.py (executes its code)
+```
+
+Two signals, kept distinct in every answer:
+
+- **Static** (always available): a test "reaches" a source file if it imports
+  it, imports a name that `__init__.py` re-exports from it, uses `pkg.Name`
+  after `import pkg`, or uses a subclass of something it defines. This says a
+  test reaches the file — not how much of it runs.
+- **Measured**: line rates from a Cobertura/lcov report (`coverage.xml` or
+  `lcov.info` lying in the repo root is picked up by `index --analyze`).
+
+The ranking is **untested** (a category, ranked by centrality) and, separately,
+**partially covered** (centrality × uncovered share). One merged list put a
+92%-covered hub above files nothing tests, which is correct arithmetic and a
+misleading answer.
+
+**Checked against ground truth.** On Flask 3.0.3 I ran its real test suite under
+coverage.py (475 passing, 4 failing on Python 3.14) and compared. Tests there
+mostly `import flask`, not the modules, so a direct-imports-only check called
+the core untested; following re-exports, aliases and inheritance fixed that. The
+final static result for `src/flask/`: **22 of 22 source files linked to a test,
+matching the measured data (every file ≥ 77% of lines)**. Two bugs surfaced on
+the way and are covered by tests: the derived import-edge table keeps only the
+first statement per (file, module), so names had to be rebuilt from the raw
+rows, and `X as Y` aliases survive only in the raw statement. On RepoLens itself
+the measured numbers match `coverage report` exactly.
+
+**Limits, stated plainly.**
+
+- *"Untested" from static means "no test imports it", not "never runs".* Flask's
+  `examples/tutorial/flaskr/auth.py` is reported as untested, yet
+  `examples/tutorial/tests/test_auth.py` exercises it through HTTP requests and
+  blueprint registration without importing it. Code reached by registration or
+  dispatch (blueprints, routes, plugins, dependency injection) is invisible to an
+  import graph. The route says this in the context it hands the model; a model
+  can still overstate it, as one did in a smoke test.
+- Static can only be checked against what a test run exercised. I ran Flask's
+  `tests/`, not `examples/*/tests`, so the example files have no ground truth
+  here, and "22 of 22" is a claim about `src/flask/` only.
+- Static is a link, not an extent; and symbol-level refinement (DESIGN §5.3) is
+  not built. With a real report, the numbers are measured and the caveat above
+  does not apply to the files the report lists.
+
 ## Models
 
 `ask --model auto` uses the first provider with a key set: Anthropic
@@ -196,6 +246,53 @@ real source — is sent to whichever hosted provider you choose; the index itsel
 never leaves the machine.
 
 The Anthropic client has still never run against the live API.
+
+## Answer-quality eval
+
+```bash
+repolens eval answers --repo /path/to/flask --model gemini --budget 12000 --plan rules
+repolens eval answers --repo ... --replay          # no model calls: score recorded replies (CI-safe)
+repolens eval answers-compare before after         # metric deltas + every case that flipped
+```
+
+Citation precision cannot tell a right answer from a fluent wrong one that cites
+real code, so `evals/cases/flask_answers.yaml` lists, per question, facts a
+correct answer must state, traps it must not fall into, exact file sets for
+"what imports X" questions (grepped, not generated), and a question the repo
+cannot answer (the right response is to say so). Scoring is deterministic string
+and set matching — blunt, but free, repeatable, and not a model's opinion. The
+claim-support check requires identifiers an answer backticks beside a citation to
+appear in the cited lines, which is what catches "right file, wrong claim".
+
+Replies are cached by a hash of the whole prompt (`evals/cache/`), so a run
+resumes after a rate limit, re-scoring is free, and any change to packing or
+ranking changes the key rather than reusing a stale reply.
+
+The stand-in model scores **0/10** while its citation precision is 1.00 on every
+case — the gap the old metric hid.
+
+**Real-model results — partial, and small.** The free Gemini tier is ~20
+requests/day per model, with transient 503s, so no model has run all 10 cases.
+"Ran" is the number of cases that got an answer; failed calls are not counted as
+wrong answers.
+
+| model | planning | ran | pass | notes |
+|---|---|---|---|---|
+| stand-in (`echo`) | off | 10/10 | 0 | citation precision 1.00 throughout |
+| gemini-3.8-flash | off | 5/10 | 4 | miss: *what imports sessions* (file recall 0.83); claim support 1.00 over 51 claims |
+| gemini-3.7-flash | off | 6/10 | 5 | same miss (file recall 0.67); claim support 1.00 over 44 claims |
+| gemini-3.6-flash | off → **rules** | 3/3 | 1 → **3** | the two import-graph questions; file recall 0.17 → 1.00, +55 tokens |
+
+What this supports: every model that ran got the fact questions right, no
+citation was unsupported, and *without* the graph route the model misses importers
+and cannot list a file's own imports, while *with* it both are exact. What it
+does not: the fact questions rest on 3–6 cases per model, the planning result on
+two questions, abstention on one; the cases were written by the author of the
+system, and one (*view-return-to-response*) was loosened after seeing both models
+fail it the same way — I judged it over-specific (it required naming the caller
+of `make_response`), and the change is recorded in the YAML, but it is a
+post-hoc edit. There is no coverage-question case in the suite yet: the coverage
+route has deterministic tests and one real-model smoke test, not a graded eval.
 
 ## Evaluation
 
@@ -227,7 +324,7 @@ Adding a language is one file in `repolens/langs/` plus a line in
 .venv/bin/python -m pytest
 ```
 
-180 tests. The ones that matter most are the invariants that fail silently:
+260 tests. The ones that matter most are the invariants that fail silently:
 
 - `test_chunk_text_is_the_exact_source_span` — the citation guarantee.
 - `test_index.py` — incrementality, and that deletes and edits fully purge the

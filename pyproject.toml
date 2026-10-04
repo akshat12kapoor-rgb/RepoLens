@@ -16,6 +16,8 @@ dependencies = [
 # Local semantic search. model2vec runs on numpy alone -- no torch, no GPU.
 local = ["model2vec>=0.3"]
 dev = ["pytest>=8.0"]
+# `repolens coverage --run` shells out to coverage.py.
+coverage = ["coverage>=7.0"]
 
 [project.scripts]
 repolens = "repolens.cli.main:main"

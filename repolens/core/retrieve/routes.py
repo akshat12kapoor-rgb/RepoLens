@@ -34,6 +34,8 @@ class Routed:
 def apply(store, repo_id: int, plan: Plan, *, base_score: float = DEFAULT_SCORE) -> Routed:
     if plan.intent == Intent.TRACE_DEPENDENCY and plan.targets:
         return trace(store, repo_id, plan, base_score)
+    if plan.intent == Intent.COVERAGE:
+        return coverage(store, repo_id, plan, base_score)
     if plan.intent == Intent.EXPLAIN_MODULE:
         return explain_module(store, repo_id, plan, base_score)
     if plan.intent == Intent.ARCHITECTURE:
@@ -233,6 +235,124 @@ def architecture(store, repo_id: int, base_score: float) -> Routed:
         if hit:
             routed.hits.append(hit)
     return routed
+
+
+# -- coverage -----------------------------------------------------------------
+
+MAX_RISK_ROWS = 15
+MAX_MODULE_ROWS = 8
+MAX_PARTIAL_ROWS = 5
+MAX_TESTERS_LISTED = 12
+
+
+def coverage(store, repo_id: int, plan: Plan, base_score: float) -> Routed:
+    """Answer "what is untested / how well is X tested" from SQL, not similarity.
+
+    The ranking is centrality x untested fraction; every row says which signal it
+    rests on, because a static import link and a measured line rate are not the
+    same claim and the answer must not blur them.
+    """
+    from repolens.core.analyze import coverage as CV
+
+    conn = store.conn
+    routed = Routed(skeleton_share=0.10)
+    if not CV.has_data(store, repo_id):
+        return routed
+
+    dynamic = CV.has_dynamic(store, repo_id)
+    lines = [
+        "Test coverage facts (exact, from the index -- not a similarity search).",
+        ("Line rates come from a coverage report; files it does not list fall back to "
+         "static links." if dynamic else
+         "No coverage report was found, so this is STATIC: a test 'covers' a file only "
+         "if it imports it (directly, through a re-export, or by using a subclass). That "
+         "says a test reaches the file, not how much of it runs -- and the converse is "
+         "not safe either: 'no test imports it' means no DIRECT test, not that it never "
+         "runs. Code reached through registration or dispatch (blueprints, routes, "
+         "plugins, dependency injection) is exercised without being imported."),
+    ]
+
+    if plan.targets:
+        for path in plan.targets[:3]:
+            row = next((r for r in CV.risk_report(store, repo_id, prefix=path, limit=None)
+                        if r.path == path), None)
+            if row is None:
+                lines.append(f"{path}: not a source file with coverage data "
+                             f"(test files and symbol-less files are excluded)")
+                continue
+            lines.append(f"{path}: {row.status}; centrality rank {row.pagerank:.5f}, "
+                         f"imported by {row.fan_in} file(s).")
+            for tester in row.testers[:MAX_TESTERS_LISTED]:
+                lines.append(f"  tested by {tester}")
+                _tester_hit(conn, repo_id, tester, path, base_score, routed)
+            if len(row.testers) > MAX_TESTERS_LISTED:
+                lines.append(f"  … and {len(row.testers) - MAX_TESTERS_LISTED} more test files")
+            fid = _file_id(conn, repo_id, path)
+            seed = first_chunk_hit(conn, fid, path, base_score * 1.2) if fid else None
+            if seed:
+                routed.hits.append(seed)
+        label = ", ".join(plan.targets[:3])
+    else:
+        rows = CV.risk_report(store, repo_id, prefix=plan.scope, limit=None)
+        scope = f" under {plan.scope}/" if plan.scope else ""
+        untested, partial = CV.split(rows)
+        lines.append(f"{len(untested)} of {len(rows)} source files{scope} are untested "
+                     f"({'0% of lines' if dynamic else 'no test links to them'}).")
+
+        lines.append(f"Untested files, most central first (top {MAX_RISK_ROWS}):")
+        shown = untested[:MAX_RISK_ROWS]
+        for r in shown:
+            lines.append(f"  {r.path} [{r.module or '-'}] rank {r.pagerank:.5f}, "
+                         f"imported by {r.fan_in}: {r.status}")
+        if not shown:
+            lines.append("  (none)")
+        if partial:
+            lines.append("Partially covered (measured), by centrality x uncovered share "
+                         f"(top {MAX_PARTIAL_ROWS}):")
+            for r in partial[:MAX_PARTIAL_ROWS]:
+                lines.append(f"  {r.path} [{r.module or '-'}] rank {r.pagerank:.5f}: {r.status}")
+
+        modules: dict[str, dict] = {}
+        for r in rows:
+            m = modules.setdefault(r.module or "(no module)", {"files": 0, "untested": 0, "risk": 0.0})
+            m["files"] += 1
+            m["untested"] += r.untested
+            m["risk"] += r.pagerank if r.untested else 0.0
+        ranked = sorted(modules.items(), key=lambda kv: (-kv[1]["risk"], kv[0]))[:MAX_MODULE_ROWS]
+        lines.append("By module (untested files / files):")
+        for name, m in ranked:
+            lines.append(f"  {name}: {m['untested']} of {m['files']} files untested")
+
+        for r in shown[:5]:
+            fid = _file_id(conn, repo_id, r.path)
+            seed = first_chunk_hit(conn, fid, r.path, base_score) if fid else None
+            if seed:
+                routed.hits.append(seed)
+        label = plan.scope or "repository"
+
+    text = "\n".join(lines)
+    routed.items.append(E.EvidenceItem(
+        kind=E.COVERAGE, text=text, n_tokens=estimate_tokens(text), label=label))
+    return routed
+
+
+def _tester_hit(conn, repo_id: int, tester: str, path: str, score: float, routed: Routed) -> None:
+    """Quote the import statement through which a test reaches `path`."""
+    tid, fid = _file_id(conn, repo_id, tester), _file_id(conn, repo_id, path)
+    if tid is None or fid is None:
+        return
+    row = conn.execute(
+        "SELECT line FROM edges WHERE src_file = ? AND dst_file = ? AND kind = 'depends' "
+        "AND line IS NOT NULL LIMIT 1", (tid, fid)).fetchone()
+    if row is None:  # reached through a re-export: quote the import of the re-exporter
+        row = conn.execute(
+            "SELECT e1.line FROM edges e1 JOIN edges e2 ON e2.src_file = e1.dst_file "
+            "WHERE e1.src_file = ? AND e2.dst_file = ? AND e1.kind = 'depends' "
+            "AND e1.line IS NOT NULL LIMIT 1", (tid, fid)).fetchone()
+    if row is not None:
+        hit = line_hit(conn, tid, tester, row[0], score, label=f"test imports {path}")
+        if hit:
+            routed.hits.append(hit)
 
 
 def describe(plan: Plan) -> str:

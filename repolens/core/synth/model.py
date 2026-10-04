@@ -80,6 +80,10 @@ class AnthropicModel:
         return ""
 
 
+class QuotaExhausted(RuntimeError):
+    """A daily quota is spent. Retrying cannot help, so callers should stop."""
+
+
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 
@@ -113,6 +117,9 @@ class GeminiModel:
                 parts = (body.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
                 return "".join(p.get("text", "") for p in parts)
             except urllib.error.HTTPError as exc:
+                if exc.code == 429 and "PerDay" in exc.read().decode(errors="replace"):
+                    raise QuotaExhausted(
+                        f"{self.model_id}: daily free-tier quota is spent") from exc
                 if exc.code not in (429, 500, 502, 503, 504) or attempt == MAX_RETRIES - 1:
                     raise
                 time.sleep(2**attempt * 2)
@@ -154,10 +161,12 @@ class EchoModel:
 
 
 def get_model(name: str = "auto") -> LanguageModel:
+    """`auto`, a provider (`gemini`), or `provider:model` (`gemini:gemini-3.7-flash`)."""
+    provider, _, model = name.partition(":")
     providers = {"anthropic": AnthropicModel, "gemini": GeminiModel}
-    if name in providers:
-        return providers[name]()
-    if name == "auto":
+    if provider in providers:
+        return providers[provider](model) if model else providers[provider]()
+    if provider == "auto":
         for cls in providers.values():
             try:
                 return cls()

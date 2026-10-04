@@ -326,6 +326,41 @@ WHERE f.is_test = 0 AND (c.static_testers IS NULL OR c.static_testers = '[]')
 ORDER BY pr.rank DESC LIMIT 20;
 ```
 
+
+**As built (M5), and where it departs from the above.**
+
+- `test_of` edges were not added to the edge table; the static signal is
+  `coverage.static_testers` (a JSON list of test paths per source file),
+  recomputed on every `--analyze`. Symbol-level refinement is not built.
+- Static reach follows four links: a direct import, a name imported through an
+  `__init__` re-export, `pkg.Name` attributes after a bare `import pkg`, and
+  inheritance (a test using a subclass exercises the base it inherits from, with
+  `X as Y` aliases resolved). Each was added because the Flask comparison below
+  showed the previous version wrong, not speculatively.
+- **Derived import edges keep one row per (file, target, module)**, so several
+  `from .m import ...` statements collapse to the first one's names. Coverage
+  rebuilds names and aliases from the per-statement `import` rows instead of
+  changing the derived table, which would have shifted graph weights.
+- **No indirect tier.** "Reachable by importing something a test imports" was
+  tried and dropped: with a re-exporting `__init__`, everything is reachable, so
+  the tier carries no information.
+- **The ranking is two lists, not one.** A single `centrality x (1 - coverage)`
+  list put a 92%-covered hub above files that nothing tests. *Untested* is a
+  category (ranked by centrality); *partially covered* is a degree (centrality x
+  uncovered share).
+- Dynamic input is Cobertura XML and lcov. `.coverage` is not parsed directly: it
+  stores executed lines but not the executable ones, so a rate needs the
+  coverage.py library. `repolens coverage --run` shells out to it, with
+  `--source=.` so never-imported files read 0% instead of being absent.
+- **Static "untested" is an upper bound on untested-ness.** Registration and
+  dispatch (blueprints, routes, plugins, DI) run code with no import edge:
+  Flask's tutorial `auth.py` is exercised by its tests through HTTP and listed
+  as untested by static analysis. Only a measured report removes this; the route
+  text states it so a model does not present "no test imports it" as "never runs".
+- Validation: Flask 3.0.3's test suite under coverage.py (475 pass) versus the
+  static signal. A static "untested" file averaging 94% measured coverage was the
+  bug that found the inheritance gap.
+
 ---
 
 ## 6. Retrieval
@@ -530,7 +565,7 @@ nothing else.
 | M2 ✅ | Embeddings, hybrid retrieval, RRF, `search` | **done** — Flask suite: hybrid recall@10 1.00, MRR 0.95 |
 | M3 ✅ | Import resolution, graph, module clustering + summaries | **done** — 100% import resolution on Flask/Django, 99% on vite |
 | M4 ◐ | Budgeter, skeletons, synthesis, citation validation, `ask` | **partly** — enforcement built and adversarially tested; a real model has run (Gemini, smoke test); planner and rerank built; the ≥0.95 target still needs an answer-quality eval |
-| M5 | Coverage (static + dynamic), risk ranking | "What's untested and central" answered correctly |
+| M5 ✅ | Coverage (static + dynamic), risk ranking | **built** — static links (re-exports, aliases, inheritance) + Cobertura/lcov; checked against Flask's real test run (22/22 `src/` files agree). Symbol-level refinement not built |
 | M6 | Eval harness, 40+ cases, `compare`, CI gate | A model swap produces a signed delta table |
 | M7 | FastAPI + SSE, graph viz endpoint | End-to-end from a cold repo in one command |
 

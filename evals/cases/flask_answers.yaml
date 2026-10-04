@@ -1,0 +1,97 @@
+# Answer-quality cases, ground truth verified by reading Flask 3.0.3.
+#
+# These score what citation precision cannot: whether the answer is *correct*.
+# An answer can cite real, shown code and still say the wrong thing, so each case
+# lists facts a correct answer must state (`must_mention`, where an inner list
+# means "any of these") and traps it must not fall into (`must_not_mention`).
+# Scoring is deterministic substring matching -- crude, but free, repeatable and
+# not itself a model's opinion.
+#
+#   expect_files   : for set questions ("what imports X"), the exact set of files
+#   expect_abstain : the repo does not contain the answer; saying so is correct
+fixture:
+  repo: flask
+  ref: "3.0.3"
+
+cases:
+  - id: session-cookie-signing
+    question: "How are session cookies signed, and with what library?"
+    must_cite: ["src/flask/sessions.py"]
+    must_mention:
+      - ["itsdangerous"]
+      - ["URLSafeTimedSerializer"]
+      - ["SecureCookieSessionInterface"]
+      - ["cookie-session"]
+
+  - id: config-from-env
+    question: "How does Flask load configuration from environment variables?"
+    must_cite: ["src/flask/config.py"]
+    must_mention:
+      - ["from_prefixed_env"]
+      - ["FLASK_"]
+      - ["from_envvar"]
+
+  - id: request-context-push-pop
+    question: "Where is the request context pushed and popped?"
+    must_cite: ["src/flask/ctx.py"]
+    must_mention:
+      - ["RequestContext"]
+      - ["push"]
+      - ["pop"]
+
+  - id: view-return-to-response
+    question: "What converts a view function's return value into a Response object?"
+    must_cite: ["src/flask/app.py"]
+    # Revised after the first real run: both models named make_response and not
+    # finalize_request, which *calls* it. The question asks what converts the
+    # value, so requiring the caller too was over-specific, not a model error.
+    must_mention:
+      - ["make_response"]
+
+  - id: error-handler-lookup
+    question: "How is an exception matched to a registered error handler?"
+    must_cite: ["src/flask/sansio/app.py"]
+    must_mention:
+      - ["_find_error_handler"]
+      - ["handle_user_exception", "handle_http_exception"]
+
+  - id: blueprint-registration
+    question: "How are URL rules registered when a blueprint is attached to an app?"
+    must_cite: ["src/flask/sansio/blueprints.py"]
+    must_mention:
+      - ["BlueprintSetupState"]
+      - ["register"]
+      - ["add_url_rule"]
+
+  - id: json-provider
+    question: "How does Flask decide which JSON serializer to use for a response?"
+    must_cite: ["src/flask/json/provider.py"]
+    must_mention:
+      - ["json_provider_class"]
+      - ["DefaultJSONProvider"]
+
+  # Set questions: answered from the import graph (verified with grep).
+  - id: who-imports-sessions
+    question: "What imports flask.sessions?"
+    expect_files:
+      - src/flask/app.py
+      - src/flask/ctx.py
+      - src/flask/globals.py
+      - src/flask/testing.py
+      - tests/test_reqctx.py
+      - tests/test_session_interface.py
+
+  - id: what-sessions-imports
+    question: "What does src/flask/sessions.py import from inside the repo?"
+    expect_files:
+      - src/flask/app.py
+      - src/flask/json/tag.py
+      - src/flask/wrappers.py
+
+  # The repo does not contain the answer: Flask 3.0.3 has no WebSocket support.
+  - id: websocket-abstain
+    question: "How does Flask implement WebSocket support?"
+    expect_abstain: true
+    must_not_mention:
+      - ["websocket_route"]
+      - ["@app.websocket"]
