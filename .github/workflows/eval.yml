@@ -10,6 +10,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # So the gate can be re-run on demand -- a stale result usually means
+  # "re-record", and that should not need a commit to verify.
+  workflow_dispatch:
 
 jobs:
   tests-and-gate:
@@ -23,8 +26,13 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      # Constrained so the gate's inputs cannot drift: a dependency bump must
+      # not be indistinguishable from a regression. See constraints-ci.txt.
       - name: Install
-        run: python -m pip install -e ".[local,dev,coverage]"
+        run: |
+          python -m pip install --constraint constraints-ci.txt \
+            -e ".[local,dev,coverage]"
+          python -m pip list | grep -iE "tree-sitter|model2vec|igraph"
 
       # The static embedding model (~30 MB) is downloaded once, then cached.
       - uses: actions/cache@v4

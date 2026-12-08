@@ -5,7 +5,10 @@ description = "Local-first repository archaeology assistant"
 requires-python = ">=3.11"
 dependencies = [
     "tree-sitter>=0.23",
-    "tree-sitter-language-pack>=1.0",
+    # Capped on purpose: 2.0 removed `get_parser`, which repolens/langs/base.py
+    # is written against. CI resolved 2.0.0 and the whole suite failed to
+    # import, which is exactly what an unbounded major version buys you.
+    "tree-sitter-language-pack>=1.0,<2",
     "pathspec>=0.12",
     "rich>=13.0",
     "numpy>=1.26",

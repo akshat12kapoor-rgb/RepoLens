@@ -1,0 +1,28 @@
+# Exact versions for CI, so the eval gate compares like with like.
+#
+# pyproject.toml deliberately declares ranges -- it is a library, and pinning a
+# library's dependencies for its consumers is rude. CI is the opposite case: a
+# gate that silently changes its own inputs cannot tell a regression from a
+# dependency bump.
+#
+# This is not hypothetical. CI resolved tree-sitter-language-pack 2.0.0, which
+# removed `get_parser`, and the whole suite failed to import. Constraining to
+# 1.x then surfaced a second drift: inside 1.x the Python grammar changed how a
+# leading docstring is spelled (expression_statement -> string -> a dedicated
+# `docstring` node), which silently emptied every docstring the indexer read.
+#
+# Only dependencies that can change the gate's verdict are pinned: how code is
+# parsed, how it is embedded, and how modules are clustered. Everything else is
+# left to pyproject's ranges.
+
+tree-sitter==0.26.0
+tree-sitter-language-pack==1.29.0
+
+# Retrieval scores move with the embedding model, and the recorded baseline was
+# produced with this one.
+model2vec==0.9.0
+numpy==2.5.3
+
+# Module inference is seeded for determinism, but the algorithm lives here.
+igraph==1.0.0
+leidenalg==0.12.0

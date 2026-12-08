@@ -29,10 +29,14 @@ class PythonLanguage(TreeSitterLanguage):
         if body is None or not body.named_children:
             return None
         node = body.named_children[0]
-        # Grammars differ on whether a lone string is wrapped in a statement.
+        # The grammar has spelled a leading docstring three different ways
+        # across versions: wrapped in an expression_statement, as a bare
+        # `string`, and (1.29+) as a dedicated `docstring` node. Accept all
+        # three -- this detail has broken twice, so recognising the shape is
+        # cheaper than tracking the grammar.
         if node.type == "expression_statement" and node.named_children:
             node = node.named_children[0]
-        if node.type != "string":
+        if node.type not in ("string", "docstring"):
             return None
         content = next(
             (c for c in node.named_children if c.type == "string_content"), None
