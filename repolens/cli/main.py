@@ -734,21 +734,47 @@ def cmd_ask(args) -> int:
     except Exception as exc:
         console.print(f"[yellow]semantic channel unavailable:[/] {exc}")
 
-    model = get_model(args.model)
+    try:
+        model = get_model(args.model)
+    except RuntimeError as exc:
+        # Naming a provider that is not configured is a user error, not a crash.
+        console.print(f"[red]model {args.model!r} is unavailable:[/] {exc}")
+        console.print("[dim]set the key in .env, or pass --model echo to run "
+                      "retrieval and citation checking without a model[/]")
+        return 2
     if model.model_id.startswith("echo"):
         console.print(
             "[yellow]no language model configured[/] — using the deterministic "
             "stand-in. Retrieval, packing and citation checking are real; the "
-            "prose is not. Set ANTHROPIC_API_KEY for real answers."
+            "prose is not. Set a provider key in .env for real answers."
         )
 
-    with console.status("[bold blue]retrieving and answering"):
-        answer = ask(
-            store, repo_id, str(root), args.question, provider=provider,
-            model=model, budget=Budget(total=args.budget) if args.budget else None,
-            hits=args.hits, expand_graph=args.expand,
-            plan_mode=args.plan, rerank=args.rerank,
-        )
+    # The evidence set is captured through the hook rather than read off the
+    # answer, so a model outage still shows what retrieval found instead of
+    # throwing the work away with a traceback.
+    captured: list = []
+    try:
+        with console.status("[bold blue]retrieving and answering"):
+            answer = ask(
+                store, repo_id, str(root), args.question, provider=provider,
+                model=model,
+                budget=Budget(total=args.budget) if args.budget else None,
+                hits=args.hits, expand_graph=args.expand,
+                plan_mode=args.plan, rerank=args.rerank,
+                on_evidence=captured.append,
+            )
+    except Exception as exc:
+        console.print(f"[red]the model call failed:[/] {type(exc).__name__}: {exc}")
+        if captured:
+            evidence = captured[-1]
+            console.print(f"[dim]{evidence.report.line()}[/]")
+            console.print("[bold]retrieved anyway[/] [dim]"
+                          "(the question went unanswered, not unresearched)[/]")
+            for item in evidence.items[: args.limit]:
+                if item.citation:
+                    console.print(f"  {item.citation}  [dim]{item.kind}[/]")
+        store.close()
+        return 2
 
     console.print()
     # markup=False: citations are [path:start-end], which rich would otherwise
@@ -782,6 +808,28 @@ def C_unsupported(answer):
     from repolens.core.synth.citations import unsupported_paths
 
     return unsupported_paths(answer.validation)
+
+
+def cmd_serve(args) -> int:
+    try:
+        import uvicorn
+    except ImportError:
+        console.print("[red]the API needs extra packages:[/] "
+                      "pip install 'repolens[api]'")
+        return 1
+    from repolens.api.app import create_app
+
+    root = Path(args.root).resolve() if args.root else None
+    app = create_app(root=root)
+    console.print(f"[green]serving[/] http://{args.host}:{args.port}  "
+                  f"[dim]interactive docs at /docs[/]")
+    if root:
+        console.print(f"  [dim]paths confined to {root}[/]")
+    else:
+        console.print("  [yellow]no --root given: any directory this user can read "
+                      "may be indexed and served[/]")
+    uvicorn.run(app, host=args.host, port=args.port, log_level=args.log_level)
+    return 0
 
 
 # -- entry point --------------------------------------------------------------
@@ -964,6 +1012,15 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("path", nargs="?", default=".")
     g.add_argument("--limit", type=int, default=10)
     g.set_defaults(func=cmd_grep)
+
+    sv = sub.add_parser("serve", help="run the HTTP API")
+    sv.add_argument("--host", default="127.0.0.1",
+                    help="loopback by default; the server is unauthenticated")
+    sv.add_argument("--port", type=int, default=8787)
+    sv.add_argument("--root", help="confine every indexable path to this directory")
+    sv.add_argument("--log-level", default="info")
+    sv.set_defaults(func=cmd_serve)
+
     return p
 
 

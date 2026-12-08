@@ -89,6 +89,12 @@ class Store:
         return cls(connect(Path(root) / ".repolens" / "index.db"))
 
     def close(self) -> None:
+        """Idempotent: closing twice is a no-op rather than an error, so a
+        failure on one teardown path cannot cascade into a second, misleading
+        one."""
+        if getattr(self, "_closed", False):
+            return
+        self._closed = True
         self.conn.execute("PRAGMA optimize")
         self.conn.close()
 

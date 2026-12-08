@@ -15,9 +15,12 @@ dependencies = [
 [project.optional-dependencies]
 # Local semantic search. model2vec runs on numpy alone -- no torch, no GPU.
 local = ["model2vec>=0.3"]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "httpx>=0.27"]
 # `repolens coverage --run` shells out to coverage.py.
 coverage = ["coverage>=7.0"]
+# `repolens serve` — the HTTP API. Optional because the CLI is the primary
+# surface and the core should not drag a web framework in behind it.
+api = ["fastapi>=0.110", "uvicorn[standard]>=0.27"]
 
 [project.scripts]
 repolens = "repolens.cli.main:main"

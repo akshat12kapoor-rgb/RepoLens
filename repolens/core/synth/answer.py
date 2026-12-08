@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass, field, replace
+from typing import Callable
 
 from repolens.core.context.budget import Budget
 from repolens.core.context.evidence import BODY, SKELETON, EvidenceSet
@@ -87,6 +88,7 @@ def ask(
     expand_graph: bool = False,
     plan_mode: str = "off",
     rerank: bool = False,
+    on_evidence: Callable[[EvidenceSet], None] | None = None,
 ) -> Answer:
     if plan_mode not in PLAN_MODES:
         raise ValueError(f"plan_mode must be one of {PLAN_MODES}")
@@ -123,7 +125,7 @@ def ask(
         budget = _tune(budget, routed)
 
     answer = _attempt(store, repo_id, root, question, result, model, budget,
-                      extra_items, all_modules)
+                      extra_items, all_modules, on_evidence)
 
     # A response whose citations mostly do not resolve is usually a retrieval
     # miss dressed as an answer; one retry with more room is worth the tokens.
@@ -133,7 +135,7 @@ def ask(
     ):
         wider = replace(budget, total=int(budget.total * RE_ASK_MULTIPLIER))
         retry = _attempt(store, repo_id, root, question, result, model, wider,
-                         extra_items, all_modules)
+                         extra_items, all_modules, on_evidence)
         if retry.validation.precision > answer.validation.precision:
             answer = retry
         answer.reasked = True
@@ -158,11 +160,22 @@ def _tune(budget: Budget, routed) -> Budget:
 
 
 def _attempt(store, repo_id, root, question, result, model, budget,
-             extra_items=None, all_modules=False) -> Answer:
+             extra_items=None, all_modules=False, on_evidence=None) -> Answer:
     evidence = pack(store, repo_id, root, result.hits, budget=budget,
                     query=question, extra_items=extra_items,
                     all_modules=all_modules)
+    # Fires before the model is called, so a streaming caller can show which
+    # files are being read while the prose is still being generated. That is
+    # both better to watch and a fast way to spot bad retrieval without
+    # waiting for an answer built on it.
+    if on_evidence is not None:
+        on_evidence(evidence)
     system, user = prompts.build(question, evidence.render())
+    # Deliberately unguarded: a model failure propagates to the caller. The
+    # eval harness distinguishes QuotaExhausted from a one-off failure and
+    # needs both, so the decision about how to present an outage belongs to
+    # the CLI and the API, not here. Both use `on_evidence` to keep the
+    # retrieval work visible when the call fails.
     raw = model.complete(system, user, MAX_OUTPUT_TOKENS)
     text, validation = C.validate(raw, evidence)
     return Answer(

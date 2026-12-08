@@ -567,7 +567,7 @@ nothing else.
 | M4 ◐ | Budgeter, skeletons, synthesis, citation validation, `ask` | **partly** — enforcement built and adversarially tested; a real model has run (Gemini, smoke test); planner and rerank built; the ≥0.95 target still needs an answer-quality eval |
 | M5 ✅ | Coverage (static + dynamic), risk ranking | **built** — static links (re-exports, aliases, inheritance) + Cobertura/lcov; checked against Flask's real test run (22/22 `src/` files agree). Symbol-level refinement not built |
 | M6 ◐ | Eval harness, 40+ cases, `compare`, CI gate | **built, with caveats** — 68 cases across three suites (24 retrieval, 30 route, 14 answer), exact-set cases generated from `ast`, signed delta tables with a sign test, a gate that replays recorded replies (exit 0 / 1 regression / 2 stale). The workflow has not run on GitHub; one model has a full recording; capable models saturate the answer suite |
-| M7 | FastAPI + SSE, graph viz endpoint | End-to-end from a cold repo in one command |
+| M7 ✅ | FastAPI + SSE, graph viz endpoint | **done** — cold Flask clone to queryable in 1 s through the API (227 streamed progress events); `ask` streams evidence before prose; path confinement enforced |
 
 M1–M2 are the load-bearing ones: symbol-aware chunking and honest hybrid retrieval
 determine the ceiling on everything above them. The temptation is to reach for the LLM
@@ -632,6 +632,46 @@ and the baseline deliberately updated. That is the intent -- a stale reply must
 never be scored as if it belonged to new behaviour -- but it makes a re-record
 (model calls, quota) the price of any retrieval change, and the free Gemini tier
 caps that at ~20 calls per model per day.
+
+**The API stores nothing about a repository.** The index lives with the repo
+at `<repo>/.repolens/index.db`, so the server keeps only an id-to-path map. Ids
+are derived from the absolute path rather than assigned, which makes
+`POST /repos` idempotent across restarts.
+
+**Path confinement is the only real access control, and it is re-checked.** The
+API takes a filesystem path and will index and then serve whatever it is given,
+so `serve --root` restricts every acceptable path to one subtree, and the check
+runs on *every* lookup rather than only at registration -- otherwise an entry
+written before a root was set would outlive its confinement. The server binds
+to loopback and is unauthenticated; that is the trade a local-first tool makes,
+and it is stated rather than hidden.
+
+**Persisted facts are instant; derived facts are explicit.** `/overview`,
+`/modules` and `/coverage` read tables the analyzer already wrote, including
+cycles (recovered from the stored `scc_id` rather than re-running Tarjan), so
+they answer in milliseconds. `/clusters` is the one read endpoint that rebuilds
+the graph, which is why it is a separate endpoint instead of making every
+overview pay for a Leiden run.
+
+**Jobs are in memory, and that is a decision.** A job's *result* is durable --
+it is the index on disk -- so a lost job record costs only the progress log,
+and the work is re-runnable and incremental. A job stream replays its backlog
+on connect, because a client that subscribes a moment after POSTing would
+otherwise miss a fast job entirely.
+
+**`ask` streams evidence before prose, but not tokens.** The evidence-first
+ordering is real and tested (`accepted → evidence → answer → done`). The prose
+arrives as one event because the model interface is a blocking `complete()`;
+token streaming needs a streaming method on the provider, which is not built.
+
+**Model failures propagate out of `ask()` and are handled in the shells.** An
+early attempt caught them inside `ask()` so the CLI could keep showing
+evidence. That broke the eval harness, which distinguishes `QuotaExhausted`
+from a one-off failure and needs both -- and its tests caught it. `ask()` now
+propagates, and the CLI and API each decide how to present an outage, using the
+`on_evidence` hook to keep the retrieval visible. A provider returning 503 ends
+with "the question went unanswered, not unresearched" and the files it read,
+not a urllib traceback.
 
 **Citation coverage is containment, not overlap.** The first implementation
 accepted a citation if its range overlapped anything shown. That let a model

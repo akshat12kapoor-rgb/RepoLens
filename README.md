@@ -8,10 +8,19 @@ Full design: [DESIGN.md](DESIGN.md).
 
 ## Status
 
-**M1–M6 built, with caveats**: indexing, retrieval, analysis, the answering
-pipeline, a query planner with graph and coverage routes, test coverage, and an
-eval harness with **68 cases in three suites** and a CI gate that replays recorded
-model replies. The API (M7) is not built.
+**All seven milestones built.** Indexing (walk, hash, parse, symbol-aware
+chunking, dual FTS5 indexes, incremental re-indexing), retrieval (embeddings
+with a content-addressed cache, BM25 + vector search fused with RRF), analysis
+(import resolution, dependency graph, centrality, cycles, module inference,
+static and dynamic test coverage with a risk ranking), the answering pipeline
+(tiered context budgeting, declaration skeletons, synthesis, citation
+validation), a deterministic eval suite with a CI gate, and an HTTP API.
+
+Two caveats stated up front. **Citation precision is enforced but not yet
+proven at scale against a live model** — the mechanism is adversarially tested,
+and the only configured provider was returning 503 during the last run.
+**The eval gate has never executed on GitHub CI**; it runs locally and replays
+recorded replies.
 
 **What is and is not proven.**
 
@@ -365,6 +374,34 @@ except the last):
    query shape. It rests on 24 cases and I tuned nothing, so it is recorded here,
    not shipped.
 
+## HTTP API
+
+```bash
+pip install 'repolens[api]'
+repolens serve --root ~/code        # loopback, confined to one subtree
+```
+
+| | |
+|---|---|
+| `POST /repos` | register a path; the id is derived from it, so this is idempotent |
+| `POST /repos/{id}/index` | returns a job id; progress streams over SSE |
+| `GET /repos/{id}/overview` | card, modules, cycles, external deps, coverage rollup |
+| `GET /repos/{id}/modules/{mid}` | summary, members, and module-level neighbours |
+| `GET /repos/{id}/graph?scope=module\|file&focus=` | nodes and edges for a viewer |
+| `GET /repos/{id}/coverage?sort=risk` | untested-and-central ranking |
+| `GET /repos/{id}/search?q=&mode=` | ranked chunks with per-channel attribution |
+| `POST /repos/{id}/ask` | SSE: `accepted → evidence → answer → done` |
+| `GET /repos/{id}/clusters` | dependency clusters spanning modules (rebuilds the graph) |
+
+A cold Flask clone reaches fully queryable in **1 s** through the API, streaming
+227 progress events. `ask` sends the evidence set *before* the prose, so a
+caller can see which files are being read — and spot bad retrieval — without
+waiting for an answer built on top of it.
+
+The server is unauthenticated and binds to loopback. `--root` confines every
+path it will accept, and the check re-runs on every lookup rather than only at
+registration.
+
 ## Evaluation
 
 ```bash
@@ -395,7 +432,7 @@ Adding a language is one file in `repolens/langs/` plus a line in
 .venv/bin/python -m pytest
 ```
 
-296 tests. The ones that matter most are the invariants that fail silently:
+327 tests. The ones that matter most are the invariants that fail silently:
 
 - `test_chunk_text_is_the_exact_source_span` — the citation guarantee.
 - `test_index.py` — incrementality, and that deletes and edits fully purge the
@@ -422,3 +459,9 @@ Adding a language is one file in `repolens/langs/` plus a line in
   invariant, checked end to end against the index.
 - `test_ask_strips_a_hallucinated_citation` — an adversarial model naming a file
   that was never retrieved must not get it past the validator.
+- `test_confinement_is_rechecked_on_every_lookup` — a registry entry written
+  before a root was set must not outlive its confinement.
+- `test_a_job_stream_replays_events_for_a_late_subscriber` — a fast job must not
+  be invisible to a client that connects just after starting it.
+- `test_ask_streams_evidence_before_the_answer` — the ordering the design
+  promises, asserted rather than assumed.
